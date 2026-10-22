@@ -1,0 +1,76 @@
+# Wire protocol
+
+Single source of truth for packet layouts. **If you change a gather/apply field
+list, update this file in the same commit.** Field misalignment is the #1 silent
+regression in this codebase — it never fails to compile, it just corrupts data.
+
+## Framing
+
+UDP, tab-separated UTF-8 text. The client sends space-joined payloads via `WO_Send`;
+the client ASI reframes them into packets. On the wire:
+
+```
+OPCODE \t playerId \t username \t field0 \t field1 \t ...
+```
+
+The server prepends/validates `playerId` + `username`; scripts see fields starting
+at index 0 via `WO_Str(i)` / `WO_Int(i)` / `WO_Float(i)` / `WO_NameAt(i)`, plus
+negative indices for metadata (`-1` sender name, `-2` player id, `-4` local name,
+`-5` local id).
+
+## Opcodes
+
+| Opcode | Rate | Carries | Gather (send) | Apply (recv) |
+| --- | --- | --- | --- | --- |
+| `MOVE` | 20 ms | position | `SendMovementPayload` (dllmain) | `WO_ApplyMovement` → `updatePlayerMovement` |
+| `UPDATE1A/1B` | 50 ms | full player state (73 fields) | `wo_get1` | `WO_ApplyUpdate1` → `updatePlayerData` |
+| `UPDATE2A/2B` | 500 ms | appearance / CPC | `wo_get2` | `WO_ApplyUpdate2` → `updatePlayerData2` |
+| `UPDATE3` | 100 ms | gwent / trade | `wo_get3` | `WO_ApplyUpdate3` → `updatePlayerData3` |
+| `UPDATE4` | 50 ms | party / time / dialog / **sync** | `wo_get4` | `WO_ApplyUpdate4` → `updatePlayerData4` |
+
+`A`/`B` suffixes: UPDATE1/2 are split into two halves (`half` marker in the payload)
+to stay under packet size; the client pairs them by sequence number before applying.
+
+## UPDATE4 field map (extended by this fork)
+
+Indices as seen by `WO_ApplyUpdate4` (`client.ws`). Base 0–15 are upstream; 16+ are
+fork additions. Sender side is `wo_get4`; both must stay in lockstep with this table.
+
+| Idx | Type | Meaning |
+| --- | --- | --- |
+| 0 | bool | inParty |
+| 1 | str | joinedParty ("none" = empty) |
+| 2 | name | weather |
+| 3–6 | int | day, hour, minute, second |
+| 7 | int | lastDialogIndex |
+| 8 | int | lastDialogCount |
+| 9 | str | dialogChoices (encoded, "none" = empty) |
+| 10 | bool | dialogChoicesActive |
+| 11–14 | int | armorDye, gloveDye, pantDye, bootDye |
+| 15 | float | health % |
+| **16** | int | **killSeq** (monotonic per sender; 0 = none) |
+| **17** | str | **killHint** (lowercased monster display name, "none") |
+| **18–20** | float | **killX, killY, killZ** |
+| **21** | int | **dmgSeq** (monotonic per sender; 0 = none) |
+| **22** | str | **dmgHint** |
+| **23–25** | float | **dmgX, dmgY, dmgZ** |
+| **26** | float | **dmgAmount** (post-mitigation vitality+essence) |
+
+Receiver rule for seq fields: first value seen from a player is taken as a **baseline**
+(not applied — avoids replaying pre-join events); only strictly-increasing values after
+that are applied once each.
+
+## Debug channel
+
+`WO_Send("dbg <text>")` → the client ASI writes `<text>` to
+`bin/WitcherOnline/WitcherOnline.log` and does **not** transmit it. Script-side helper:
+`WO_Dbg(text)` in `killSync.ws`. Used for traces readable outside the game. Strip or
+gate these before release (they run per-event).
+
+## Adding a new synced field (checklist)
+
+1. Append to the `wo_getN` gather in `client.ws` (keep order).
+2. Add the matching `WO_Int/Str/Float(idx)` to the `WO_ApplyUpdateN` call.
+3. Add the parameter (as `optional`) to `updatePlayerDataN`.
+4. Update this table.
+5. If the test bot should emit it, extend its `UPDATEN` builder in `WOTestBot.java`.
