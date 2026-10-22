@@ -1,17 +1,17 @@
 
 
-function MP_SU_updateCustomMapPins(out flash_array: CScriptedFlashArray, value_storage: CScriptedFlashValueStorage, shown_area: EAreaName) {
+function MP_SU_updateCustomMapPins(out flash_array: CScriptedFlashArray, value_storage: CScriptedFlashValueStorage, shown_area: name) {
   var flash_object: CScriptedFlashObject;
   var custom_pins: array<MP_SU_MapPin>;
   var current_pin: MP_SU_MapPin;
   var shown_region: String;
-  var journal_area: int;
+  var journal_area: name;
   var i: int;
 
   custom_pins = MP_SUMP_getCustomPins();
 
-  shown_region = theGame.r_getMultiplayerClient().normalizeRegion(AreaTypeToName(shown_area));
-  journal_area = theGame.GetCommonMapManager().GetCurrentJournalArea();
+  shown_region = theGame.r_getMultiplayerClient().normalizeRegion(AreaTypeToName(WO_AreaNameToType(shown_area)));
+  theGame.GetCommonMapManager().GetCurrentJournalArea(journal_area);
 
   for (i = 0; i < custom_pins.Size(); i += 1) {
     current_pin = custom_pins[i];
@@ -34,7 +34,8 @@ function MP_SU_updateCustomMapPins(out flash_array: CScriptedFlashArray, value_s
     flash_object.SetMemberFlashUInt("id", NameToFlashUInt(current_pin.pin_tag));
 
     //Constants - Should not be modified from these values for our purposes.
-    flash_object.SetMemberFlashInt("journalAreaId", journal_area);
+    // Remastered: journal area ids are name hashes.
+    flash_object.SetMemberFlashUInt("journalAreaId", NameToFlashUInt(journal_area));
     flash_object.SetMemberFlashNumber("rotation", current_pin.rotation);
     flash_object.SetMemberFlashBool("isPlayer", true);
     flash_object.SetMemberFlashBool("isUserPin", false);

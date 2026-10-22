@@ -1516,7 +1516,7 @@ statemachine class r_MultiplayerClient
             return false;
         }
 
-        currentArea = theGame.GetCommonMapManager().GetCurrentArea();
+        currentArea = WO_AreaNameToType(theGame.GetCommonMapManager().GetCurrentArea());
 
         if(globalPlayer.area == currentArea)
         {
@@ -4061,7 +4061,7 @@ statemachine class r_MultiplayerClient
         if(!p || p.id != id || movementSequence <= p.lastMovementSequence)
             return;
 
-        currentArea = theGame.GetCommonMapManager().GetCurrentArea();
+        currentArea = (int)WO_AreaNameToType(theGame.GetCommonMapManager().GetCurrentArea());
         if(currentArea != area)
         {
             disconnectByServerId(serverPlayerId);
@@ -4220,7 +4220,7 @@ statemachine class r_MultiplayerClient
             }
         }
 
-        currentArea = theGame.GetCommonMapManager().GetCurrentArea();
+        currentArea = (int)WO_AreaNameToType(theGame.GetCommonMapManager().GetCurrentArea());
 
         if(currentArea != gp.area)
         {
@@ -4449,6 +4449,9 @@ statemachine class r_MultiplayerClient
 
         var gwentCards : array<int>;
         var deck : SDeckDefinition;
+        var gwintManager : CR4GwintManager;
+        var gwentCard : SCardDefinition;
+        var i : int;
 
         setServerReceived(true);
         ensurePlayerHashMaps();
@@ -4514,17 +4517,34 @@ statemachine class r_MultiplayerClient
             gwentCards.PushBack(cardValue);
         }
 
-        deck.cardIndices = gwentCards;
-        deck.leaderIndex = leaderIndex;
+        // Remastered: SDeckDefinition stores card names; convert the int indices
+        // from the wire format via the gwint manager's card definitions.
+        gwintManager = theGame.GetGwintManager();
+
+        for(i = 0; i < gwentCards.Size(); i += 1)
+        {
+            if(gwintManager.GetGwentCardByIndex(gwentCards[i], gwentCard))
+            {
+                deck.cards.PushBack(gwentCard.cardName);
+            }
+        }
+
+        if(gwintManager.GetGwentCardByIndex(leaderIndex, gwentCard))
+        {
+            deck.leaderCard = gwentCard.cardName;
+        }
+
         deck.unlocked = true;
-        deck.specialCard = -1;
+        deck.specialCard = '';
 
         p.setDeck(deck);
         p.setFaction(leaderIndex);
     }
 
-    public function updatePlayerData4(serverPlayerId : int, idName : name, inParty : bool, joinedParty : string, weather : name, day : int, hour : int, minute : int, second : int, lastDialogIndex : int, lastDialogCount : int, dialogChoices : string, 
-                                            dialogChoicesActive : bool, armorDye : int, gloveDye : int, pantDye : int, bootDye : int, health : float)
+    public function updatePlayerData4(serverPlayerId : int, idName : name, inParty : bool, joinedParty : string, weather : name, day : int, hour : int, minute : int, second : int, lastDialogIndex : int, lastDialogCount : int, dialogChoices : string,
+                                            dialogChoicesActive : bool, armorDye : int, gloveDye : int, pantDye : int, bootDye : int, health : float,
+                                            optional killSeq : int, optional killHint : string, optional killX : float, optional killY : float, optional killZ : float,
+                                            optional dmgSeq : int, optional dmgHint : string, optional dmgX : float, optional dmgY : float, optional dmgZ : float, optional dmgAmount : float)
     {
         var j : int;
         var p : r_RemotePlayer;
@@ -4551,6 +4571,11 @@ statemachine class r_MultiplayerClient
 
         if(!gp)
         {
+            if((killSeq > 0 || dmgSeq > 0) && !woWarnedNoGp)
+            {
+                woWarnedNoGp = true;
+                theGame.GetGuiManager().ShowNotification("Sync dbg: UPDATE4 from unregistered player (UPDATE1 not ingested)");
+            }
             return;
         }
 
@@ -4588,6 +4613,9 @@ statemachine class r_MultiplayerClient
         gp.lastInParty = inParty;
         gp.lastJoinedParty = joinedParty;
         gp.health = health;
+
+        WO_HandleRemoteKill(gp, killSeq, killHint, killX, killY, killZ);
+        WO_HandleRemoteDamage(gp, dmgSeq, dmgHint, dmgX, dmgY, dmgZ, dmgAmount);
 
         p = hm_getRemotePlayer(playersByServerId, serverPlayerId);
 
@@ -5531,7 +5559,9 @@ statemachine class r_MultiplayerClient
             WO_Int(3), WO_Int(4), WO_Int(5), WO_Int(6),
             WO_Int(7), WO_Int(8), WO_Str(9), WO_Bool(10),
             WO_Int(11), WO_Int(12), WO_Int(13), WO_Int(14),
-            WO_Float(15));
+            WO_Float(15),
+            WO_Int(16), WO_Str(17), WO_Float(18), WO_Float(19), WO_Float(20),
+            WO_Int(21), WO_Str(22), WO_Float(23), WO_Float(24), WO_Float(25), WO_Float(26));
     }
 
     function WO_PumpInbound(maxMessages : int)
@@ -6303,12 +6333,13 @@ statemachine class r_MultiplayerClient
         list += selectedFaction;
         list += " ";
 
-        list += deck.leaderIndex;
+        // Remastered: deck stores card names; the wire format stays int indices.
+        list += manager.GetGwentCardIndex(deck.leaderCard);
         list += " ";
 
-        for(i = 0; i < deck.cardIndices.Size(); i+=1)
+        for(i = 0; i < deck.cards.Size(); i+=1)
         {
-            list += deck.cardIndices[i];
+            list += manager.GetGwentCardIndex(deck.cards[i]);
             list += " ";
         }
 
@@ -6497,6 +6528,57 @@ statemachine class r_MultiplayerClient
         list += thePlayer.GetHealthPercents();
         list += " ";
 
+        // kill sync (see killSync.ws)
+        list += woKillSeq;
+        list += " ";
+
+        if(woKillHint != "")
+        {
+            list += woKillHint;
+        }
+        else
+        {
+            list += "none";
+        }
+        list += " ";
+
+        list += woKillPos.X;
+        list += " ";
+
+        list += woKillPos.Y;
+        list += " ";
+
+        list += woKillPos.Z;
+        list += " ";
+
+        // damage sync (see killSync.ws)
+        WO_FlushDamageEvent();
+
+        list += woDmgSeq;
+        list += " ";
+
+        if(woDmgOutHint != "")
+        {
+            list += woDmgOutHint;
+        }
+        else
+        {
+            list += "none";
+        }
+        list += " ";
+
+        list += woDmgOutPos.X;
+        list += " ";
+
+        list += woDmgOutPos.Y;
+        list += " ";
+
+        list += woDmgOutPos.Z;
+        list += " ";
+
+        list += woDmgOutAmount;
+        list += " ";
+
         WO_Send("wo4 "+wo_getMovementData()+list);
     }
 
@@ -6530,7 +6612,7 @@ statemachine class r_MultiplayerClient
             list += thePlayer.GetMovingAgentComponent().GetRelativeMoveSpeed();
 
         list += " ";
-        list += theGame.GetCommonMapManager().GetCurrentArea();
+        list += (int)WO_AreaNameToType(theGame.GetCommonMapManager().GetCurrentArea());
         list += " ";
         return list;
     }
@@ -7212,7 +7294,7 @@ function mpghosts_teleport(user :string)
         if(players[i].username == user)
         {
             theGame.GetGuiManager().ShowNotification(GetLocStringById(2111114210) + " " + user);
-            if(players[i].area == theGame.GetCommonMapManager().GetCurrentArea())
+            if(players[i].area == WO_AreaNameToType(theGame.GetCommonMapManager().GetCurrentArea()))
             {
                 thePlayer.Teleport(players[i].pos);
             }
@@ -7221,7 +7303,7 @@ function mpghosts_teleport(user :string)
                 theGame.r_getMultiplayerClient().WO_SetTeleporting(true);
                 theGame.r_getMultiplayerClient().WO_PublishPresence("Teleporting", true);
 
-                theGame.ScheduleWorldChangeToPosition( theGame.GetCommonMapManager().GetWorldPathFromAreaType(players[i].area), players[i].pos, thePlayer.GetWorldRotation() );
+                theGame.ScheduleWorldChangeToPosition( theGame.GetCommonMapManager().GetWorldPathFromAreaType(WO_AreaTypeToAreaName(players[i].area)), players[i].pos, thePlayer.GetWorldRotation() );
             }
             return;
         }
@@ -7381,7 +7463,7 @@ exec function list()
     finalTotal += 1;
     localFinalTotal += 1;
 
-    currentRegion = theGame.r_getMultiplayerClient().normalizeRegion(AreaTypeToName(theGame.GetCommonMapManager().GetCurrentArea()));
+    currentRegion = theGame.r_getMultiplayerClient().normalizeRegion(AreaTypeToName(WO_AreaNameToType(theGame.GetCommonMapManager().GetCurrentArea())));
 
     if(currentRegion == "no_mans_land")
     {

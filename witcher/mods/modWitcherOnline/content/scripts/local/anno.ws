@@ -108,7 +108,7 @@ timer function r_showJoinMessage(dt : float, id : int)
 
     total += 1;
 
-    currentRegion = theGame.r_getMultiplayerClient().normalizeRegion(AreaTypeToName(theGame.GetCommonMapManager().GetCurrentArea()));
+    currentRegion = theGame.r_getMultiplayerClient().normalizeRegion(AreaTypeToName(WO_AreaNameToType(theGame.GetCommonMapManager().GetCurrentArea())));
 
     if(currentRegion == "no_mans_land")
     {
@@ -953,8 +953,9 @@ var wo_crownsAmount : int;
 @addField(W3ItemSelectionPopupData)
 var wo_betAmount : int;
 
+// Remastered: IgnoreGameInput exists natively in C++, so import it instead of stubbing it.
 @addMethod(CInputManager)
-function IgnoreGameInput( actionName : name, ignore : bool );
+import final function IgnoreGameInput( actionName : name, ignore : bool );
 
 @wrapMethod(CExplorationStatePushed)
 function StateWantsToEnter() : bool 
@@ -1294,9 +1295,11 @@ public function WO_RefreshCompanionHud(party : array<r_RemotePlayer>)
 function InitGroups() 
 {
     var area: EAreaName;
+    var areaName: name;
     wrappedMethod();
 
-    area = CO_CurrentArea();
+    // Remastered Chill Out: CO_CurrentArea(out areaName) returns the classic area int.
+    area = CO_CurrentArea(areaName);
 
     if (area == AN_NMLandNovigrad) {
         
@@ -1310,7 +1313,7 @@ function InitGroups()
         WO_WhiteOrchard(this, m_groups);
     } else if (area == AN_Wyzima) {
 
-    } else if (area == (int) AN_Dlc_Bob) {
+    } else if ((int)area == 11) { // AN_Dlc_Bob / AN_Bob (Toussaint); the enum constant was removed in Remastered
         WO_Bob(this, m_groups);
     }
 }
