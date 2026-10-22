@@ -98,37 +98,42 @@ namespace wo_native
 		return -1;
 	}
 
-	static uint32_t LogicalLength(const WNB_String &text)
-	{
-		return (text.data && text.size > 0) ? text.size - 1 : 0;
-	}
-
+	// Remastered: WNB_String carries the engine's raw string data, which is
+	// UTF-8 bytes (size includes the trailing NUL) — not wchar_t like 4.04.
 	static std::string NarrowPayload(const WNB_String &text)
 	{
-		std::string out;
-		if (!text.data)
-			return out;
+		if (!text.data || text.size <= 1)
+			return {};
 
-		const uint32_t length = LogicalLength(text);
-		out.reserve(length);
+		const char *utf8 = reinterpret_cast<const char *>(text.data);
+		return std::string(utf8, text.size - 1);
+	}
 
-		for (uint32_t i = 0; i < length; ++i)
-		{
-			const wchar_t c = text.data[i];
-			out += (c < 256) ? static_cast<char>(c) : '?';
-		}
+	static std::wstring Utf8ToWide(const std::string &text)
+	{
+		if (text.empty())
+			return {};
+
+		const int chars = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+		if (chars <= 0)
+			return {};
+
+		std::wstring out(static_cast<size_t>(chars), L'\0');
+		if (MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), chars) != chars)
+			return {};
+
 		return out;
 	}
 
 	static bool ReturnString(void *frame, void *result, const std::string &text)
 	{
-		const std::wstring wide(text.begin(), text.end());
+		const std::wstring wide = Utf8ToWide(text);
 		return WNB_ReturnString(frame, result, wide.c_str(), static_cast<uint32_t>(wide.size()));
 	}
 
 	static void ReturnName(void *frame, void *result, const std::string &text)
 	{
-		const std::wstring wide(text.begin(), text.end());
+		const std::wstring wide = Utf8ToWide(text);
 		WNB_ReturnNameFromString(frame, result, wide.c_str());
 	}
 

@@ -266,6 +266,8 @@ static void CloseOnlineSession()
 	}
 }
 
+static std::atomic<int> g_loggedSendErrors{0};
+
 static void SendUdpPacket(const std::string &packet, const char *label)
 {
 	if (!wo_native::IsConnected() || !theSocket.is_open())
@@ -277,6 +279,8 @@ static void SendUdpPacket(const std::string &packet, const char *label)
 	}
 	catch (const std::exception &e)
 	{
+		if (g_loggedSendErrors.fetch_add(1) < 5)
+			wo_native::DebugLog(std::string("send error (") + label + "): " + e.what());
 		std::cout << "Send error (" << label << "): " << e.what() << "\n";
 	}
 }
@@ -618,6 +622,15 @@ static void ProcessOutbound(const std::string &payload)
 		return;
 	}
 
+	// Debug channel: "dbg <text>" is written to WitcherOnline.log and not sent
+	// over the network. Lets WitcherScript emit a readable trace.
+	if (tag == "dbg")
+	{
+		const size_t space = payload.find(' ');
+		wo_native::DebugLog(space == std::string::npos ? std::string("(empty)") : payload.substr(space + 1));
+		return;
+	}
+
 	const bool scriptTransportPayload = tag == "move" || tag == "wo" || tag == "wo2" || tag == "wo3" || tag == "wo4" || tag == "presence" || tag == "presence_transition";
 
 	if (!scriptTransportPayload)
@@ -942,7 +955,11 @@ static void ReceiverThread()
 		catch (const std::exception &e)
 		{
 			if (g_run.load() && wo_native::IsConnected())
+			{
+				if (g_loggedSendErrors.fetch_add(1) < 5)
+					wo_native::DebugLog(std::string("receive error: ") + e.what());
 				std::cout << "Receive error: " << e.what() << "\n";
+			}
 
 			if (g_run.load())
 				Sleep(500);
@@ -964,6 +981,8 @@ static void connectServer()
 		theSocket.connect(serverEndpoint);
 		wo_native::SetConnected(true);
 
+		wo_native::DebugLog("udp transport ready: " + serverEndpoint.address().to_string() + ":" + std::to_string(serverEndpoint.port()) + " username=" + username + " local port=" + std::to_string(theSocket.local_endpoint().port()));
+
 		// These workers are process-lifetime. Detaching avoids std::thread global
 		// destruction/join work during DLL_PROCESS_DETACH. The module is pinned, so
 		// their code cannot be unloaded while they are running.
@@ -973,6 +992,7 @@ static void connectServer()
 	catch (const std::exception &e)
 	{
 		wo_native::SetConnected(false);
+		wo_native::DebugLog(std::string("connection error: ") + e.what());
 		std::cout << "Connection error: " << e.what() << "\n";
 	}
 }
