@@ -317,6 +317,13 @@ the `CR4<MenuName>` rule (not re-tested). Escape-menu "Open lobby" / "Close lobb
 Test dummies: `cmd spawn wolf 1 6 immortal`; turn the bot's `assist` off first, or it kills
 the test monster.
 
+**Travel to a player** (`travelToPlayer.ws`, `sharedutils/mappins/map_pin.ws`): the mod's
+existing "Player" map pins (fast-travel pins) now call `WO_TravelToPlayerNum`: land on the
+ground (static trace ±200 m) two metres behind the player; refused while they are in combat.
+Bot: `offset 60 0` to stand away. Run 2026-10-24: four travels landed on the ground at heights
+6.1 / -0.3 / -8.3 / 2.8 ("works like a charm"). Combat refusal not yet tried. Before this the
+pin teleported to the reported X/Y at the reported height and left you inside terrain.
+
 ## What is deliberately NOT tested
 
 - WitcherScript logic beyond "does it compile + does the smoke loop behave" — no unit

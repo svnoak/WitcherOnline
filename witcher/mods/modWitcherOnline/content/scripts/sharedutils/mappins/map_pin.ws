@@ -127,6 +127,7 @@ class MP_SU_MapPin {
   }
 
   public function onPinUsed() {
+    var why : string;
     var mapManager 		: CCommonMapManager = theGame.GetCommonMapManager();
 		var rootMenu		: CR4Menu;
 		var mapMenu			: CR4MapMenu;
@@ -142,6 +143,16 @@ class MP_SU_MapPin {
 
         rootMenu.CloseMenu();
       }
+    }
+
+    // Player pins: WitcherOnline travel rules (travelToPlayer.ws): ground, combat check.
+    if (StrBeginsWith(tag, "MPGhost_")) {
+      why = theGame.r_getMultiplayerClient().WO_TravelToPlayerNum(playerId, position);
+      if (why != "") {
+        theGame.GetGuiManager().ShowNotification(why);
+        WO_Dbg("Travel: refused: " + why);
+      }
+      return;
     }
 
     thePlayer.Teleport(position);

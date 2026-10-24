@@ -37,6 +37,7 @@ recompiled by the game at launch when mod files change. Fork files under `local/
 | `areaCompat.ws` | Remastered area-name ↔ enum helpers |
 | `lobby.ws` | lobbies: `WO_Lobby` native, main-menu "Lobby" list, Escape-menu "Open lobby", console commands |
 | `liveMenus.ws` | menus do not pause the world while others are online |
+| `travelToPlayer.ws` | travel to a player from their map pin: ground landing, refused while they are in combat |
 
 **Native imports** — the bridge
 `WitcherNativeBridge.asi` (upstream, rebuilt for Remastered) hooks the script VM
