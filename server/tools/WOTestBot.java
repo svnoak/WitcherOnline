@@ -76,6 +76,7 @@ public class WOTestBot
     private static final Object evLock = new Object();
     private static final int evEpoch = 1 + (int) ((System.currentTimeMillis() / 1000L) % 999_999L);
     private static int evNextSeq = 0;
+    private static int qlistVer = 0;
     private static final java.util.ArrayDeque<String[]> evQueue = new java.util.ArrayDeque<>(); // {seq, type, payload}
     private static long evHeadFirstSent = 0;
     private static int evAckedByPeer = 0;     // highest of our seqs the followed player acked
@@ -395,6 +396,18 @@ public class WOTestBot
                     break;
                 }
 
+                case "questlistme":
+                {
+                    // questlistme — pretend the bot has three active quests (partyQuests.ws):
+                    // one the player shares (Q001 Find Yennefer), two only the bot has.
+                    qlistVer++;
+                    queueEvent("qlist", qlistVer + "|0|1|"
+                            + "Q001~Find~Yennefer^Lilac~and~Gooseberries^0;"
+                            + "bot_side_1^The~Bot's~Errand^2;"
+                            + "bot_contract_1^Contract:~Wolves~of~the~Bot^3");
+                    break;
+                }
+
                 case "gear":
                     // gear on|off — copy the followed player's equipment so the ghost is visible (default on)
                     mirrorGear = parts.length < 2 || parts[1].equalsIgnoreCase("on");
@@ -460,7 +473,7 @@ public class WOTestBot
                     break;
 
                 case "help":
-                    log("commands: follow <name> | offset <x> <y> | gear on/off | hitme <amount> | questme [key] [objective...] | party <name> | kill | dmg <amount> | killin <sec> | dmgin <sec> <amount> | assist on/off [amount] | spawnmon [hint] [offX] [offY] [state] [heading] | monstate <0|1|2> | monheading <deg> | stopmon | spawn [template] [count] [dist] | cmd <verb> [args...] | log on/off | status | quit");
+                    log("commands: follow <name> | offset <x> <y> | gear on/off | hitme <amount> | questme [key] [objective...] | questlistme | party <name> | kill | dmg <amount> | killin <sec> | dmgin <sec> <amount> | assist on/off [amount] | spawnmon [hint] [offX] [offY] [state] [heading] | monstate <0|1|2> | monheading <deg> | stopmon | spawn [template] [count] [dist] | cmd <verb> [args...] | log on/off | status | quit");
                     log("dev verbs (devCmd.ws): spawn|template|count|dist, dbg|text, nudgetest|offX|offY, killnearest|hint, dmgnearest|amount|hint, puppet|0/1, puppetmode|0-4");
                     break;
 

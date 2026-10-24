@@ -62,7 +62,7 @@ fork additions. Sender side is `wo_get4`; both must stay in lockstep with this t
 | **28** | str | **devCmd** (`verb\|arg\|arg…`, "none"; applied once per seq increase, same party only, while `WO_DevCommandsEnabled()`) |
 | **29** | int | **evEpoch** — reliable event channel (`eventChannel.ws`): sender's random per-launch id |
 | **30** | int | **evSeq** — seq of the event in this packet (0 = none); the sender repeats its oldest unacked event every packet |
-| **31** | str | **evType** — `hit` (relayed monster hit, `hitRelay.ws`), `quest` (tracked quest, `questShare.ws`); "none" |
+| **31** | str | **evType** — `hit` (relayed monster hit, `hitRelay.ws`), `quest` (tracked quest, `questShare.ws`), `qlist` (active quest list, `partyQuests.ws`); "none" |
 | **32** | str | **evPayload** — type-specific, pipe-separated, no spaces; "none" |
 | **33** | str | **evAck** — `name:epoch:seq/…`: per sender, the highest seq this client applied; "none" |
 | **34** | int | **monCount** (0–6; monster position block, rung 3; 0 when `MPGhosts_MonsterSync` is off) |
@@ -82,6 +82,10 @@ our party: we pick our own copy of the attacker (`WO_FindSyncTarget` at x/y/z + 
 and apply the raw types from it to `thePlayer`, so our armour and the copy's attack
 power decide the damage. Dropped while we roll or within 200 ms after a roll ends,
 or when no local copy is found.
+
+`qlist` payload: `ver|part|parts|key^title^type;…` (6 quests per chunk; text with space → `~`,
+`|` → `/`, `;` → `,`, `^` → `'`). Sent when the active quest list changes (checked every 5 s)
+and every 60 s. The receiver shows it in the quest journal (`partyQuests.ws`).
 
 `quest` payload: `questKey|objectiveKey|questTitle|objectiveTitle|area|pinX|pinY|hasPin`,
 titles with space → `~` and `|` → `/`, keys are `CJournalBase.baseName`, area is the

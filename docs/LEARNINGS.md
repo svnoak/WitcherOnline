@@ -21,6 +21,10 @@ Read before touching scripts, the wire, or NPC AI. Newest at the bottom of each 
 - `obj != NULL` / `obj == NULL` do not compile ("Unable to find suitable operator
   'OperatorNotEqual' … (handle:CActor, void)"). Test with `if(obj)` / `if(!obj)`, or a
   helper (`WO_HasActor`). `return NULL;` is fine.
+- A `@wrapMethod` body may call `wrappedMethod(...)` only once ("Could not find function
+  'wrappedMethod'" at the second call). Compute the argument first, then call it once.
+- `@replaceMethod` / `@wrapMethod` functions take no access modifier: `@replaceMethod(C) private
+  function F()` is a syntax error ("unexpected TOKEN_PRIVATE"); write `function F()`.
 - `@addMethod` functions can call public members of the class; prefer the public
   helpers (`getPlayerByServerId`, `getPartyMembers`) over private fields.
 - `CInputManager::IgnoreGameInput` became native (`import final function`); area API

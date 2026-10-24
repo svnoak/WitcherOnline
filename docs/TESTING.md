@@ -253,6 +253,19 @@ a waypoint 20 m east; `questme Q001~Find~Yennefer …` gave `yes, active` (so
 5. **Pin cleanup**: a second `questme` with another objective moves the waypoint; the old
    one disappears.
 
+### Party quest log checklist (`partyQuests.ws`, event type `qlist`)
+
+1. Your log: `QuestList: my active quests changed, N quests`; the bot logs
+   `EVENT … qlist ver|0|1|key^title^type;…`.
+2. Bot `questlistme` → your log `QuestList: AAABot has 3 active quests`.
+3. Open the journal → `QuestList: journal shows 3 party quests`; categories "Party quests"
+   (Lilac and Gooseberries, which you share) and "AAABot's quests" (two bot-only quests).
+   Select an entry → details text; Track on a shared one tracks your copy, on a bot-only one
+   shows "You don't have this quest".
+
+Run 2026-10-24: steps 1–3 passed; the quests appeared and tracking worked. Not shown yet:
+objectives (the payload carries titles only). Category position not yet reported.
+
 ## What is deliberately NOT tested
 
 - WitcherScript logic beyond "does it compile + does the smoke loop behave" — no unit

@@ -1,0 +1,632 @@
+// Witcher Online — party members' quests in the quest journal (quest co-op).
+//
+// Each game sends its full list of active quests to the party; the quest journal
+// then shows one extra category per party member ("Kim's quests") with their
+// quests, sorted into the unused category slot 4 (after treasure hunts, before the
+// expansions / Completed / Failed). Selecting an entry shows who is on it, their
+// current objective if it is the quest they track, and whether we have it too;
+// "Track" on it tracks our own copy if our journal has the quest. Read-only.
+//
+// Transport: reliable "qlist" events (eventChannel.ws), versioned and split into
+// chunks of 6 quests: payload ver|part|parts|key^title^type;key^title^type...
+// (text with ' ' -> '~', '|' -> '/', ';' -> ',', '^' -> '''). Sent when the list
+// changes (checked every 5 s) and repeated every 60 s for late joiners.
+//
+// Journal list entries are identified by a `name` tag and script cannot build
+// names at runtime, so partner entries use a fixed pool WO_PQ0..WO_PQ39.
+
+// --- shared helpers ---
+
+function WO_QlEnc(s : string) : string
+{
+	if(s == "") return "-";
+	s = StrReplaceAll(s, "|", "/");
+	s = StrReplaceAll(s, ";", ",");
+	s = StrReplaceAll(s, "^", "'");
+	s = StrReplaceAll(s, " ", "~");
+	return s;
+}
+
+function WO_QlDec(s : string) : string
+{
+	if(s == "-") return "";
+	return StrReplaceAll(s, "~", " ");
+}
+
+function WO_PqTagCount() : int
+{
+	return 40;
+}
+
+function WO_PqTag(i : int) : name
+{
+	switch(i)
+	{
+		case 0: return 'WO_PQ0';   case 1: return 'WO_PQ1';   case 2: return 'WO_PQ2';   case 3: return 'WO_PQ3';
+		case 4: return 'WO_PQ4';   case 5: return 'WO_PQ5';   case 6: return 'WO_PQ6';   case 7: return 'WO_PQ7';
+		case 8: return 'WO_PQ8';   case 9: return 'WO_PQ9';   case 10: return 'WO_PQ10'; case 11: return 'WO_PQ11';
+		case 12: return 'WO_PQ12'; case 13: return 'WO_PQ13'; case 14: return 'WO_PQ14'; case 15: return 'WO_PQ15';
+		case 16: return 'WO_PQ16'; case 17: return 'WO_PQ17'; case 18: return 'WO_PQ18'; case 19: return 'WO_PQ19';
+		case 20: return 'WO_PQ20'; case 21: return 'WO_PQ21'; case 22: return 'WO_PQ22'; case 23: return 'WO_PQ23';
+		case 24: return 'WO_PQ24'; case 25: return 'WO_PQ25'; case 26: return 'WO_PQ26'; case 27: return 'WO_PQ27';
+		case 28: return 'WO_PQ28'; case 29: return 'WO_PQ29'; case 30: return 'WO_PQ30'; case 31: return 'WO_PQ31';
+		case 32: return 'WO_PQ32'; case 33: return 'WO_PQ33'; case 34: return 'WO_PQ34'; case 35: return 'WO_PQ35';
+		case 36: return 'WO_PQ36'; case 37: return 'WO_PQ37'; case 38: return 'WO_PQ38'; case 39: return 'WO_PQ39';
+	}
+	return 'WO_PQX';
+}
+
+function WO_PqIndexOf(tag : name) : int
+{
+	var i : int;
+	for(i = 0; i < WO_PqTagCount(); i += 1)
+	{
+		if(WO_PqTag(i) == tag) return i;
+	}
+	return -1;
+}
+
+// Category tag per party member (one dropdown each).
+function WO_PqCategoryTag(memberIdx : int) : name
+{
+	switch(memberIdx)
+	{
+		case 0: return 'WO_PartyQuests0';
+		case 1: return 'WO_PartyQuests1';
+		case 2: return 'WO_PartyQuests2';
+		case 3: return 'WO_PartyQuests3';
+	}
+	return 'WO_PartyQuestsX';
+}
+
+// --- sender ---
+
+@addField(r_MultiplayerClient)
+var woQlNextCheck : float;
+@addField(r_MultiplayerClient)
+var woQlLastSig : string;
+@addField(r_MultiplayerClient)
+var woQlLastSentAt : float;
+@addField(r_MultiplayerClient)
+var woQlVer : int;
+
+@addMethod(r_MultiplayerClient)
+public function WO_TickPartyQuestList()
+{
+	var jm : CWitcherJournalManager;
+	var entries : array<CJournalBase>;
+	var members : array<r_RemotePlayer>;
+	var items : array<string>;
+	var tq : CJournalQuest;
+	var qType : int;
+	var sig : string;
+	var body : string;
+	var now : float;
+	var parts : int;
+	var p : int;
+	var i : int;
+
+	now = theGame.GetEngineTimeAsSeconds();
+	if(now < woQlNextCheck) return;
+	woQlNextCheck = now + 5.0;
+
+	members = getPartyMembers();
+	if(!thePlayer || members.Size() == 0) return;
+
+	jm = theGame.GetJournalManager();
+	if(!jm) return;
+
+	jm.GetActivatedOfType('CJournalQuest', entries);
+	for(i = 0; i < entries.Size(); i += 1)
+	{
+		tq = (CJournalQuest)entries[i];
+		if(!tq) continue;
+		if(jm.GetEntryStatus(tq) != JS_Active) continue;
+		qType = tq.GetType();
+		items.PushBack(WO_QlEnc(tq.baseName) + "^" + WO_QlEnc(GetLocStringById(tq.GetTitleStringId())) + "^" + qType);
+	}
+
+	sig = "";
+	for(i = 0; i < items.Size(); i += 1)
+	{
+		sig += items[i] + ";";
+	}
+
+	if(sig == woQlLastSig && now - woQlLastSentAt < 60.0) return;
+
+	if(sig != woQlLastSig)
+	{
+		WO_Dbg("QuestList: my active quests changed, " + items.Size() + " quests");
+	}
+	woQlLastSig = sig;
+	woQlLastSentAt = now;
+	woQlVer += 1;
+
+	parts = (items.Size() + 5) / 6;
+	if(parts < 1) parts = 1;
+	for(p = 0; p < parts; p += 1)
+	{
+		body = "";
+		for(i = p * 6; i < items.Size() && i < (p + 1) * 6; i += 1)
+		{
+			if(body != "") body += ";";
+			body += items[i];
+		}
+		if(body == "") body = "-";
+		WO_EventQueue("qlist", "" + woQlVer + "|" + p + "|" + parts + "|" + body);
+	}
+}
+
+// --- receiver ---
+// Script cannot modify an array that belongs to another object, so every list
+// is changed only through methods of the class that owns it.
+
+@addField(r_RemotePlayer)
+var woQlVer : int;
+@addField(r_RemotePlayer)
+var woQlParts : array<string>;
+@addField(r_RemotePlayer)
+var woQlKeys : array<string>;
+@addField(r_RemotePlayer)
+var woQlTitles : array<string>;
+@addField(r_RemotePlayer)
+var woQlTypes : array<int>;
+
+// Store one chunk; returns true once every chunk of this version is present.
+@addMethod(r_RemotePlayer)
+public function WO_QlStorePart(ver : int, part : int, parts : int, body : string) : bool
+{
+	var i : int;
+
+	if(ver != woQlVer || woQlParts.Size() != parts)
+	{
+		woQlVer = ver;
+		woQlParts.Clear();
+		for(i = 0; i < parts; i += 1)
+		{
+			woQlParts.PushBack("");
+		}
+	}
+	woQlParts[part] = body;
+
+	for(i = 0; i < parts; i += 1)
+	{
+		if(woQlParts[i] == "") return false;
+	}
+	return true;
+}
+
+@addMethod(r_RemotePlayer)
+public function WO_QlParse()
+{
+	var p : int;
+	var rest : string;
+	var item : string;
+	var key : string;
+	var title : string;
+	var typeStr : string;
+	var tail : string;
+
+	woQlKeys.Clear();
+	woQlTitles.Clear();
+	woQlTypes.Clear();
+
+	for(p = 0; p < woQlParts.Size(); p += 1)
+	{
+		rest = woQlParts[p];
+		if(rest == "-") continue;
+		while(rest != "")
+		{
+			if(!StrSplitFirst(rest, ";", item, rest))
+			{
+				item = rest;
+				rest = "";
+			}
+			if(!StrSplitFirst(item, "^", key, tail)) continue;
+			if(!StrSplitFirst(tail, "^", title, typeStr)) continue;
+			woQlKeys.PushBack(WO_QlDec(key));
+			woQlTitles.PushBack(WO_QlDec(title));
+			woQlTypes.PushBack(StringToInt(typeStr, 2));
+		}
+	}
+}
+
+@addMethod(r_RemotePlayer)
+public function WO_QlCount() : int
+{
+	return woQlKeys.Size();
+}
+
+@addMethod(r_RemotePlayer)
+public function WO_QlKey(i : int) : string
+{
+	return woQlKeys[i];
+}
+
+@addMethod(r_RemotePlayer)
+public function WO_QlTitle(i : int) : string
+{
+	return woQlTitles[i];
+}
+
+// Dispatched by eventChannel.ws for type "qlist".
+@addMethod(r_MultiplayerClient)
+public function WO_OnQuestListEvent(gp : r_RemotePlayer, seq : int, payload : string)
+{
+	var verStr : string;
+	var partStr : string;
+	var partsStr : string;
+	var body : string;
+	var rest : string;
+	var part : int;
+	var parts : int;
+
+	if(!StrSplitFirst(payload, "|", verStr, rest)) return;
+	if(!StrSplitFirst(rest, "|", partStr, rest)) return;
+	if(!StrSplitFirst(rest, "|", partsStr, body)) return;
+	part = StringToInt(partStr, 0);
+	parts = StringToInt(partsStr, 1);
+	if(parts < 1 || parts > 20 || part < 0 || part >= parts) return;
+
+	if(gp.WO_QlStorePart(StringToInt(verStr, 0), part, parts, body))
+	{
+		gp.WO_QlParse();
+		WO_Dbg("QuestList: " + gp.username + " has " + gp.WO_QlCount() + " active quests (version " + verStr + ")");
+	}
+}
+
+// The objective a member currently highlights, if questKey is their tracked quest.
+@addMethod(r_MultiplayerClient)
+public function WO_PartnerObjectiveFor(gp : r_RemotePlayer, questKey : string) : string
+{
+	var qKey : string;
+	var oKey : string;
+	var qTitle : string;
+	var oTitle : string;
+	var rest : string;
+
+	if(gp.woQsPayload == "" || gp.woQsPayload == "none") return "";
+	if(!StrSplitFirst(gp.woQsPayload, "|", qKey, rest)) return "";
+	if(WO_QsDec(qKey) != questKey) return "";
+	if(!StrSplitFirst(rest, "|", oKey, rest)) return "";
+	if(!StrSplitFirst(rest, "|", qTitle, rest)) return "";
+	if(!StrSplitFirst(rest, "|", oTitle, rest)) return "";
+	return WO_QsDec(oTitle);
+}
+
+// --- journal rows: built and owned by the client, read by the menu ---
+
+@addField(r_MultiplayerClient)
+var woPqKey : array<string>;
+@addField(r_MultiplayerClient)
+var woPqTitle : array<string>;
+@addField(r_MultiplayerClient)
+var woPqOwner : array<string>;
+@addField(r_MultiplayerClient)
+var woPqObjective : array<string>;
+@addField(r_MultiplayerClient)
+var woPqShared : array<bool>;
+@addField(r_MultiplayerClient)
+var woPqMember : array<int>;
+
+// Shared quests (we have it too) are merged by key; the rest stay per member.
+@addMethod(r_MultiplayerClient)
+public function WO_BuildPartyQuestRows()
+{
+	var jm : CWitcherJournalManager;
+	var members : array<r_RemotePlayer>;
+	var key : string;
+	var objective : string;
+	var mine : CJournalBase;
+	var haveIt : bool;
+	var found : int;
+	var i : int;
+	var m : int;
+	var q : int;
+
+	woPqKey.Clear();
+	woPqTitle.Clear();
+	woPqOwner.Clear();
+	woPqObjective.Clear();
+	woPqShared.Clear();
+	woPqMember.Clear();
+
+	jm = theGame.GetJournalManager();
+	members = getPartyMembers();
+
+	for(m = 0; m < members.Size() && m < 4; m += 1)
+	{
+		if(!members[m]) continue;
+		for(q = 0; q < members[m].WO_QlCount(); q += 1)
+		{
+			if(woPqKey.Size() >= WO_PqTagCount()) break;
+
+			key = members[m].WO_QlKey(q);
+			objective = WO_PartnerObjectiveFor(members[m], key);
+			mine = jm.GetEntryByString(key);
+			haveIt = false;
+			if(mine) haveIt = true;
+
+			if(haveIt)
+			{
+				found = -1;
+				for(i = 0; i < woPqKey.Size(); i += 1)
+				{
+					if(woPqShared[i] && woPqKey[i] == key)
+					{
+						found = i;
+						break;
+					}
+				}
+				if(found >= 0)
+				{
+					woPqOwner[found] = woPqOwner[found] + ", " + members[m].username;
+					if(woPqObjective[found] == "") woPqObjective[found] = objective;
+					continue;
+				}
+			}
+
+			woPqKey.PushBack(key);
+			woPqTitle.PushBack(members[m].WO_QlTitle(q));
+			woPqOwner.PushBack(members[m].username);
+			woPqObjective.PushBack(objective);
+			woPqShared.PushBack(haveIt);
+			woPqMember.PushBack(m);
+		}
+	}
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_PqCount() : int
+{
+	return woPqKey.Size();
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_PqKeyAt(i : int) : string
+{
+	return woPqKey[i];
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_PqTitleAt(i : int) : string
+{
+	return woPqTitle[i];
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_PqOwnerAt(i : int) : string
+{
+	return woPqOwner[i];
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_PqObjectiveAt(i : int) : string
+{
+	return woPqObjective[i];
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_PqSharedAt(i : int) : bool
+{
+	return woPqShared[i];
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_PqMemberAt(i : int) : int
+{
+	return woPqMember[i];
+}
+
+// --- journal menu ---
+
+// Categories, both sorted below Completed (7) and Failed (8):
+//   9  "Party quests"       quests we have AND a member has (listed once, owners joined)
+//   10 "<name>'s quests"    quests only that member has (one category per member)
+@addMethod(CR4JournalQuestMenu)
+function WO_AppendPartyQuests(out arr : CScriptedFlashArray)
+{
+	var client : r_MultiplayerClient;
+	var area : name;
+	var n : int;
+	var i : int;
+
+	client = theGame.r_getMultiplayerClient();
+	if(!client) return;
+
+	client.WO_BuildPartyQuestRows();
+	n = client.WO_PqCount();
+	if(n == 0) return;
+
+	theGame.GetCommonMapManager().GetCurrentJournalArea(area);
+	for(i = 0; i < n; i += 1)
+	{
+		arr.PushBackFlashObject(WO_PartyQuestFlashObject(client, i, area));
+		questCountIncremental += 1;
+	}
+	WO_Dbg("QuestList: journal shows " + n + " party quests");
+}
+
+@addMethod(CR4JournalQuestMenu)
+function WO_PartyQuestFlashObject(client : r_MultiplayerClient, i : int, area : name) : CScriptedFlashObject
+{
+	var obj : CScriptedFlashObject;
+	var catTag : name;
+	var catLabel : string;
+	var catOrder : int;
+	var qType : int;
+
+	qType = 2;
+	catTag = 'WO_PartyShared';
+	catLabel = "Party quests";
+	catOrder = 9;
+	if(!client.WO_PqSharedAt(i))
+	{
+		catOrder = 10;
+		catLabel = client.WO_PqOwnerAt(i) + "'s quests";
+		catTag = WO_PqCategoryTag(client.WO_PqMemberAt(i));
+	}
+
+	obj = m_flashValueStorage.CreateTempFlashObject();
+	obj.SetMemberFlashString("title", client.WO_PqTitleAt(i));
+	obj.SetMemberFlashString("description", "");
+	obj.SetMemberFlashUInt("tag", NameToFlashUInt(WO_PqTag(i)));
+	obj.SetMemberFlashString("dropDownLabel", catLabel);
+	obj.SetMemberFlashUInt("dropDownTag", NameToFlashUInt(catTag));
+	obj.SetMemberFlashBool("dropDownOpened", IsCategoryOpened(catTag));
+	obj.SetMemberFlashBool("selected", false);
+	obj.SetMemberFlashInt("originalCat", catOrder);
+	obj.SetMemberFlashInt("originalId", questCountIncremental);
+	obj.SetMemberFlashInt("isStory", qType);
+	obj.SetMemberFlashInt("epIndex", 0);
+	obj.SetMemberFlashString("iconPath", GetQuestIconByType((eQuestType)qType, 0));
+	obj.SetMemberFlashBool("isNew", false);
+	obj.SetMemberFlashUInt("questWorld", NameToFlashUInt(area));
+	obj.SetMemberFlashUInt("curWorld", NameToFlashUInt(area));
+	obj.SetMemberFlashInt("status", JS_Active);
+	obj.SetMemberFlashString("questArea", "");
+	obj.SetMemberFlashBool("tracked", false);
+	obj.SetMemberFlashString("label", client.WO_PqTitleAt(i));
+	obj.SetMemberFlashString("secondLabel", client.WO_PqOwnerAt(i));
+	obj.SetMemberFlashString("area", "");
+	obj.SetMemberFlashString("reqdifficulty", "");
+	obj.SetMemberFlashBool("isdeadlydifficulty", false);
+	return obj;
+}
+
+@addMethod(CR4JournalQuestMenu)
+function WO_ShowPartyQuestDetails(idx : int)
+{
+	var client : r_MultiplayerClient;
+	var text : string;
+	var owner : string;
+	var empty : CScriptedFlashArray;
+
+	client = theGame.r_getMultiplayerClient();
+	if(!client || idx < 0 || idx >= client.WO_PqCount()) return;
+
+	owner = client.WO_PqOwnerAt(idx);
+	if(client.WO_PqSharedAt(idx))
+	{
+		text = "You and " + owner + " are both on this quest. Track it to follow along together.";
+	}
+	else
+	{
+		text = owner + " is on this quest. You do not have it, but you can still join in: it is " + owner + "'s quest.";
+	}
+	if(client.WO_PqObjectiveAt(idx) != "")
+	{
+		text += "<br><br>" + owner + " is tracking it. Current objective:<br>" + client.WO_PqObjectiveAt(idx);
+	}
+
+	m_fxSetTitle.InvokeSelfOneArg(FlashArgString(client.WO_PqTitleAt(idx)));
+	m_fxSetText.InvokeSelfOneArg(FlashArgString(text));
+
+	empty = m_flashValueStorage.CreateTempFlashArray();
+	m_flashValueStorage.SetFlashArray(DATA_BINDING_NAME_SUBLIST, empty);
+	m_flashValueStorage.SetFlashString(DATA_BINDING_NAME_SUBLIST + ".questname", client.WO_PqTitleAt(idx));
+}
+
+@wrapMethod(CR4JournalQuestMenu)
+function OnEntrySelected(tag : name)
+{
+	var idx : int;
+
+	idx = WO_PqIndexOf(tag);
+	if(idx >= 0)
+	{
+		currentTag = tag;
+		WO_ShowPartyQuestDetails(idx);
+		return true;
+	}
+	return wrappedMethod(tag);
+}
+
+@wrapMethod(CR4JournalQuestMenu)
+function OnTrackQuest(tag : name)
+{
+	var client : r_MultiplayerClient;
+	var mine : CJournalBase;
+	var useTag : name;
+	var idx : int;
+
+	// wrappedMethod may be called only once per wrapper: pick the tag first.
+	useTag = tag;
+	idx = WO_PqIndexOf(tag);
+	if(idx >= 0)
+	{
+		client = theGame.r_getMultiplayerClient();
+		if(!client || idx >= client.WO_PqCount()) return true;
+
+		mine = m_journalManager.GetEntryByString(client.WO_PqKeyAt(idx));
+		if(!mine)
+		{
+			theGame.GetGuiManager().ShowNotification("You don't have this quest in your journal");
+			return true;
+		}
+		useTag = mine.GetUniqueScriptTag();
+	}
+	return wrappedMethod(useTag);
+}
+
+// Vanilla PopulateData plus the party categories, appended before the list is bound.
+@replaceMethod(CR4JournalQuestMenu)
+function PopulateData()
+{
+	var l_questsFlashArray		: CScriptedFlashArray;
+	var i, length				: int;
+	var l_quest					: CJournalQuest;
+	var l_questIsTracked		: bool;
+	var l_questIsSelected		: bool;
+	var l_questStatus			: EJournalStatus;
+	var l_Tag					: name;
+	var questLevel				: int;
+	var journalInitData			: W3JournalInitData;
+
+	questCountIncremental = 0;
+
+	journalInitData = (W3JournalInitData)GetMenuInitData();
+
+	l_questsFlashArray = m_flashValueStorage.CreateTempFlashArray();
+	length = allQuests.Size();
+
+	for( i = 0; i < length; i+= 1 )
+	{
+		l_quest = allQuests[i];
+
+		l_questStatus = m_journalManager.GetEntryStatus( l_quest );
+
+		if( l_questStatus != JS_Inactive )
+		{
+			l_questsFlashArray.PushBackFlashObject( generateFlashObjectForQuest( l_quest, m_initSelection ) );
+			questCountIncremental += 1;
+
+			l_questIsTracked = ( (m_journalManager.GetTrackedQuest().guid == l_quest.guid) && ( l_questStatus == JS_Active ) );
+			l_Tag = l_quest.GetUniqueScriptTag();
+
+			if( l_questIsTracked || l_questIsSelected )
+			{
+				if(!journalInitData)
+					OnEntrySelected(l_Tag);
+			}
+			if(journalInitData && l_Tag == journalInitData.questTag)
+			{
+				OnEntrySelected(journalInitData.questTag);
+			}
+		}
+	}
+
+	WO_AppendPartyQuests(l_questsFlashArray);   // Witcher Online: party members' quests
+
+	if( l_questsFlashArray.GetLength() > 0 )
+	{
+		m_flashValueStorage.SetFlashArray( DATA_BINDING_NAME, l_questsFlashArray );
+		m_fxShowSecondaryModulesSFF.InvokeSelfOneArg(FlashArgBool(true));
+	}
+	else
+	{
+		m_fxShowSecondaryModulesSFF.InvokeSelfOneArg(FlashArgBool(false));
+	}
+
+	m_initSelection = false;
+}
