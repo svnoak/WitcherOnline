@@ -1,3 +1,4 @@
+#include "HostRelay.h"
 #include "NativeBridge.h"
 #include "pch.h"
 
@@ -967,10 +968,39 @@ static void ReceiverThread()
 	}
 }
 
-static void connectServer()
+static std::mutex g_connMutex;
+static std::atomic<bool> g_workersStarted{false};
+static std::string g_configIp;   // the server from config.xml ("leave" returns here)
+static std::string g_configPort;
+
+// Point the transport at another server (a lobby host, or back to config.xml's).
+// The UDP socket is reopened; the worker threads are process-lifetime and pick up the
+// new socket. Remote-player bookkeeping and our server-assigned id start over.
+static std::string SwitchServer(const std::string &newIp, const std::string &newPort)
 {
 	if (g_shutdown.load())
-		return;
+		return "shutting down";
+
+	std::lock_guard<std::mutex> lock(g_connMutex);
+
+	wo_native::SetConnected(false);
+	try
+	{
+		if (theSocket.is_open())
+			theSocket.close();
+	}
+	catch (...)
+	{
+	}
+
+	{
+		std::lock_guard<std::mutex> remoteLock(remoteMu);
+		remotePlayers.clear();
+	}
+	g_localPlayerId.store(0);
+	wo_native::SetLocalId(0);
+	ip = newIp;
+	port = newPort;
 
 	try
 	{
@@ -982,19 +1012,189 @@ static void connectServer()
 		wo_native::SetConnected(true);
 
 		wo_native::DebugLog("udp transport ready: " + serverEndpoint.address().to_string() + ":" + std::to_string(serverEndpoint.port()) + " username=" + username + " local port=" + std::to_string(theSocket.local_endpoint().port()));
-
-		// These workers are process-lifetime. Detaching avoids std::thread global
-		// destruction/join work during DLL_PROCESS_DETACH. The module is pinned, so
-		// their code cannot be unloaded while they are running.
-		std::thread(SenderThread).detach();
-		std::thread(ReceiverThread).detach();
 	}
 	catch (const std::exception &e)
 	{
 		wo_native::SetConnected(false);
 		wo_native::DebugLog(std::string("connection error: ") + e.what());
 		std::cout << "Connection error: " << e.what() << "\n";
+		return std::string("cannot reach ") + newIp + ":" + newPort + ": " + e.what();
 	}
+
+	// These workers are process-lifetime. Detaching avoids std::thread global
+	// destruction/join work during DLL_PROCESS_DETACH. The module is pinned, so
+	// their code cannot be unloaded while they are running.
+	if (!g_workersStarted.exchange(true))
+	{
+		std::thread(SenderThread).detach();
+		std::thread(ReceiverThread).detach();
+	}
+	return std::string();
+}
+
+static void connectServer()
+{
+	g_configIp = ip;
+	g_configPort = port;
+	SwitchServer(ip, port);
+}
+
+static std::vector<std::string> SplitSpaces(const std::string &s)
+{
+	std::vector<std::string> out;
+	std::istringstream iss(s);
+	std::string w;
+	while (iss >> w)
+		out.push_back(w);
+	return out;
+}
+
+static bool ParsePort(const std::string &s, unsigned short &out)
+{
+	int v = 0;
+	try
+	{
+		size_t used = 0;
+		v = std::stoi(s, &used);
+		if (used != s.size())
+			return false;
+	}
+	catch (...)
+	{
+		return false;
+	}
+	if (v <= 0 || v > 65535)
+		return false;
+	out = static_cast<unsigned short>(v);
+	return true;
+}
+
+static unsigned short g_hostPort = 40000; // config.xml <HostPort>, default 40000
+
+// Answers WO_Lobby(command) from script. Replies start with "ok" or "error:".
+//   host [port]         open a lobby in this game and join it
+//   join <ip> [port]    join a lobby / server by address
+//   joinlan <index>     join the n-th lobby of the last "list"
+//   leave               close our lobby (if any) and go back to config.xml's server
+//   list                LAN lobbies: "name|ip|port|players;..."
+//   status              "host|<server>|<players>", "lobby|<server>|0" (joined one) or "client|<server>|0"
+static std::string g_lastList;
+static bool g_inLobby = false; // joined someone else's lobby (not config.xml's server)
+
+static std::string HandleLobbyCommand(const std::string &command)
+{
+	auto args = SplitSpaces(command);
+	if (args.empty())
+		return "error: empty command";
+	const std::string &verb = args[0];
+
+	if (verb == "status")
+	{
+		if (wo_host::IsRunning())
+			return "host|" + ip + ":" + port + "|" + std::to_string(wo_host::PlayerCount());
+		if (g_inLobby)
+			return "lobby|" + ip + ":" + port + "|0";
+		return "client|" + ip + ":" + port + "|0";
+	}
+
+	if (verb == "list")
+	{
+		g_lastList = wo_host::ListLobbies();
+		return g_lastList;
+	}
+
+	if (verb == "host")
+	{
+		if (wo_host::IsRunning() && ip == "127.0.0.1")
+			return "ok already hosting on port " + std::to_string(wo_host::Port());
+		unsigned short hostPort = g_hostPort;
+		if (args.size() > 1 && !ParsePort(args[1], hostPort))
+			return "error: bad port " + args[1];
+		std::string err = wo_host::Start(hostPort, username + "'s lobby");
+		if (!err.empty())
+			return "error: " + err;
+		err = SwitchServer("127.0.0.1", std::to_string(hostPort));
+		if (!err.empty())
+		{
+			wo_host::Stop();
+			return "error: " + err;
+		}
+		g_inLobby = false;
+		return "ok hosting on port " + std::to_string(hostPort);
+	}
+
+	if (verb == "join" || verb == "joinlan")
+	{
+		std::string targetIp;
+		std::string targetPort = std::to_string(g_hostPort);
+		if (verb == "joinlan")
+		{
+			if (args.size() < 2)
+				return "error: joinlan <index>";
+			int index = -1;
+			try
+			{
+				index = std::stoi(args[1]);
+			}
+			catch (...)
+			{
+			}
+			std::vector<std::string> entries;
+			std::string rest = g_lastList;
+			while (!rest.empty())
+			{
+				size_t semi = rest.find(';');
+				entries.push_back(rest.substr(0, semi));
+				rest = semi == std::string::npos ? std::string() : rest.substr(semi + 1);
+			}
+			if (index < 0 || index >= static_cast<int>(entries.size()))
+				return "error: no lobby " + args[1];
+			// name|ip|port|players
+			std::vector<std::string> f;
+			std::string e = entries[index];
+			size_t pos = 0;
+			while (true)
+			{
+				size_t bar = e.find('|', pos);
+				f.push_back(e.substr(pos, bar == std::string::npos ? std::string::npos : bar - pos));
+				if (bar == std::string::npos)
+					break;
+				pos = bar + 1;
+			}
+			if (f.size() < 3)
+				return "error: bad lobby entry";
+			targetIp = f[1];
+			targetPort = f[2];
+		}
+		else
+		{
+			if (args.size() < 2)
+				return "error: join <ip> [port]";
+			targetIp = args[1];
+			if (args.size() > 2)
+				targetPort = args[2];
+		}
+		if (wo_host::IsRunning())
+			wo_host::Stop();
+		std::string err = SwitchServer(targetIp, targetPort);
+		if (!err.empty())
+			return "error: " + err;
+		g_inLobby = true;
+		return "ok joined " + targetIp + ":" + targetPort;
+	}
+
+	if (verb == "leave")
+	{
+		if (wo_host::IsRunning())
+			wo_host::Stop();
+		std::string err = SwitchServer(g_configIp, g_configPort);
+		if (!err.empty())
+			return "error: " + err;
+		g_inLobby = false;
+		return "ok back on " + g_configIp + ":" + g_configPort;
+	}
+
+	return "error: unknown lobby command '" + verb + "'";
 }
 
 static void initScript()
@@ -1027,6 +1227,10 @@ static void initScript()
 			ip = xml.child("ServerIP").text().as_string();
 			port = xml.child("Port").text().as_string();
 
+			unsigned short configuredHostPort = 0;
+			if (ParsePort(xml.child("HostPort").text().as_string(), configuredHostPort))
+				g_hostPort = configuredHostPort;
+
 			if (username.length() < 2 || username == "none")
 				username = "Player";
 		}
@@ -1040,6 +1244,8 @@ static void initScript()
 		return;
 	}
 
+	wo_native::SetLobbyHandler(&HandleLobbyCommand);
+	wo_host::StartDiscovery();
 	connectServer();
 }
 

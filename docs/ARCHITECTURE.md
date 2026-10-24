@@ -35,11 +35,12 @@ recompiled by the game at launch when mod files change. Fork files under `local/
 | `devCmd.ws` | test tooling: bot→game command channel (`spawn`, `dbg`, `nudgetest`, …) |
 | `monsterPuppet.ws` | rung 4 (branch `rung4-monster-authority`): forced follow-tree puppeting of matched copies |
 | `areaCompat.ws` | Remastered area-name ↔ enum helpers |
+| `lobby.ws` | lobbies: `WO_Lobby` native, main-menu "Lobby" list, Continue opens a lobby, console commands |
 
 **Native imports** — the bridge
 `WitcherNativeBridge.asi` (upstream, rebuilt for Remastered) hooks the script VM
 and lets an ASI register C++ functions callable from WitcherScript. The mod imports
-five: `WO_Send`, `WO_Poll`, `WO_Tick`, `WO_Str`, `WO_NameAt`. API version 2.
+six: `WO_Send`, `WO_Poll`, `WO_Tick`, `WO_Str`, `WO_NameAt`, `WO_Lobby`. API version 2.
 Remastered detail: `WNB_String` carries **UTF-8 bytes**, not `wchar_t` (4.04).
 
 **Client transport** (`client/`, builds `WitcherOnlineClient.asi`)
@@ -125,6 +126,29 @@ tail -F server.log bot.log "…/bin/WitcherOnline/WitcherOnline.log" \
 
 The player reports what the screen shows; the log says what the code did. When they
 disagree, that disagreement *is* the finding (see LEARNINGS.md).
+
+## Lobbies (in-game host + LAN discovery)
+
+A game can host instead of joining the Java server. `client/HostRelay.cpp` is a C++ port of
+the server's relay core, running inside `WitcherOnlineClient.asi`. It registers players by
+username and assigns ids. It forwards MOVE and UPDATE4 on receipt, rebroadcasts UPDATE1/2/3
+every 100 ms and drops a player after 5 s of silence. It leaves out bans, whitelist,
+username reservation, the status page and the console. The host's own game joins it as an
+ordinary client on `127.0.0.1`, so script code cannot tell a lobby from the server.
+
+- **Runtime switching**: `SwitchServer` in `dllmain.cpp` reopens the client socket against
+  a new address; the worker threads are process-lifetime and pick up the new socket. Remote
+  players of the old server time out in script within 5 s.
+- **LAN discovery**: a host broadcasts a beacon every second on UDP 40001 (see PROTOCOL.md);
+  every game listens there (`SO_REUSEADDR`, so several games on one machine can) and keeps
+  lobbies heard in the last 4 s.
+- **Script API**: one native, `WO_Lobby(command) : string` (`lobby.ws`): `host [port]`,
+  `join <ip> [port]`, `joinlan <i>`, `leave` (back to config.xml's server), `list`, `status`.
+  Port default: `<HostPort>` in config.xml, else 40000.
+- **Main menu** (`lobby.ws`): a "Lobby" entry after Continue lists LAN lobbies; joining one
+  continues the last save in that lobby. "Continue" opens a lobby unless one was just joined.
+  Console: `wohost`, `wojoin <ip>`, `wolobbies`, `wojoinlan <i>`, `woleave`, `wostatus`.
+- **Internet play** needs the host's UDP port forwarded (no NAT traversal yet).
 
 ## Install layout (per machine)
 

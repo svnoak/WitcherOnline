@@ -425,6 +425,36 @@ namespace wo_native
 		ReturnString(frame, result, CurrentField(index));
 	}
 
+
+	static std::atomic<LobbyHandler> g_lobbyHandler{nullptr};
+
+	void SetLobbyHandler(LobbyHandler handler)
+	{
+		g_lobbyHandler.store(handler);
+	}
+
+	// WO_Lobby(command : string) : string — host / join / leave / list / status.
+	// Works while disconnected (unlike WO_Send), so script can always switch servers.
+	static void WO_Lobby(void *, void *frame, void *result)
+	{
+		WNB_String text{};
+		WNB_ReadStringParameter(frame, &text);
+		const std::string command = NarrowPayload(text);
+
+		std::string answer = "error: lobby support not ready";
+		if (LobbyHandler handler = g_lobbyHandler.load())
+		{
+			try
+			{
+				answer = handler(command);
+			}
+			catch (const std::exception &e)
+			{
+				answer = std::string("error: ") + e.what();
+			}
+		}
+		ReturnString(frame, result, answer);
+	}
 	static void WO_NameAt(void *, void *frame, void *result)
 	{
 		const int index = WNB_ReadIntParameter(frame);
@@ -458,6 +488,7 @@ namespace wo_native
 
 		const NativeRegistration registrations[] = {
 		    {"WO_Send", &WO_Send}, {"WO_Poll", &WO_Poll}, {"WO_Tick", &WO_Tick}, {"WO_Str", &WO_Str}, {"WO_NameAt", &WO_NameAt},
+		    {"WO_Lobby", &WO_Lobby},
 		};
 
 		int registeredCount = 0;

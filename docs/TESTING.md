@@ -286,8 +286,26 @@ while following your own last quest keeps its highlighted map markers and the fu
 map panel. Partner pins: dynamic map pins do not show on a spawned FX entity (`pinmode`
 1–3) but do show on a spawned NPC, so the default (`pinmode` 4) is a QuestObjective pin on
 an invisible, inert ghost-template NPC (verified by eye). Mode 0 is the old green waypoint.
-Map screen (verified 2026-10-24): the partner pin sits in the "Quest" legend category (yellow while followed,
-white otherwise) and its hover box reads "<name>'s quest: <title>" over the objective.
+Map screen (verified 2026-10-24): hover box "<name>'s quest: <title>" over the objective,
+tracked ring while following. Known limit: the pin gets a legend category of its own (named
+after its label), because its pin type QuestObjective is not a quest pin type (own pins carry
+their quest type, e.g. ChapterQuest). Parked fix, untested: pin type SideQuest plus a legend
+quest-list entry (SendAllQuests wrap).
+
+### Lobby checklist (`HostRelay.cpp`, `lobby.ws`)
+
+Stop the Java server first if it runs on the same machine (port 40000), or set
+`<HostPort>` in config.xml. The bot (`127.0.0.1 40000`) then joins whatever listens there.
+
+1. Main menu shows "Lobby" after Continue; it lists LAN lobbies (log: `Lobby: list -> …`).
+2. Continue opens a lobby (log: `host: lobby 'Kim's lobby' open on UDP port 40000`, then
+   `host: <name> joined as id N`) and the game joins it on 127.0.0.1.
+3. Bot `lobbies` hears `WOLOBBY|1|Kim's lobby|40000|<players>` from the LAN address.
+4. Events, quests and ghosts flow through the lobby as through the server (`questlistme`).
+
+Run 2026-10-24: 2–4 passed from the logs with the bot (beacon from 192.168.8.22, the bot's
+quest list, tracked quest and partner pin arrived through the lobby). Not yet tried: a
+second PC joining over the LAN, joining from the "Lobby" list, `leave`.
 
 ## What is deliberately NOT tested
 

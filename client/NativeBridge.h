@@ -41,4 +41,8 @@ namespace wo_native
 	bool PopOutbound(std::string &payload);
 	void PushInbound(InboundMessage &&message);
 	void PushControl(InboundOpcode opcode);
+
+	// WO_Lobby(cmd) from script is answered by this handler (installed by dllmain.cpp).
+	using LobbyHandler = std::string (*)(const std::string &command);
+	void SetLobbyHandler(LobbyHandler handler);
 } // namespace wo_native

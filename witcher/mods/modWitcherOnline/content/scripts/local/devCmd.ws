@@ -194,6 +194,13 @@ public function WO_RunDevCmd(cmd : string)
 		// focustest|<questKey>|<title>|<owner> — apply a party focus as if the leader sent it (partyFocus.ws; ~ = space)
 		WO_FocusTest(WO_DevArgStr(args, 0, "bot_side_1"), WO_DevArgStr(args, 1, "The~Bot's~Errand"), WO_DevArgStr(args, 2, "AAABot"));
 	}
+	else if(verb == "lobby")
+	{
+		// lobby|<host|join|joinlan|leave|list|status>|<args...> (bot: cmd lobby host 40010)
+		// The dev channel rides the current server: after host/join the bot must
+		// reconnect to the new address to keep driving.
+		WO_DevLobby(args);
+	}
 	else if(verb == "pinmode")
 	{
 		// pinmode|<0-3> — partner pin style (questShare.ws): 0 waypoint (default), 1-3 quest pins on an entity (do not show), 4-6 on an invisible NPC

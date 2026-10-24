@@ -461,6 +461,33 @@ public class WOTestBot
                     break;
                 }
 
+                case "lobbies":
+                {
+                    // lobbies — listen 3 s for in-game lobby beacons (HostRelay.cpp, UDP 40001)
+                    new Thread(() -> {
+                        try (java.net.DatagramSocket ls = new java.net.DatagramSocket(null))
+                        {
+                            ls.setReuseAddress(true);
+                            ls.bind(new java.net.InetSocketAddress(40001));
+                            ls.setSoTimeout(500);
+                            long until = System.currentTimeMillis() + 3000;
+                            java.util.Set<String> seen = new java.util.HashSet<>();
+                            byte[] b = new byte[1024];
+                            while (System.currentTimeMillis() < until)
+                            {
+                                java.net.DatagramPacket p = new java.net.DatagramPacket(b, b.length);
+                                try { ls.receive(p); } catch (java.net.SocketTimeoutException te) { continue; }
+                                String s = new String(p.getData(), 0, p.getLength(), java.nio.charset.StandardCharsets.UTF_8);
+                                String beaconLine = p.getAddress().getHostAddress() + " -> " + s.replace('\t', '|');
+                                if (seen.add(beaconLine)) log("lobby beacon: " + beaconLine);
+                            }
+                            if (seen.isEmpty()) log("lobby beacon: none heard in 3 s");
+                        }
+                        catch (Exception e) { log("lobbies: " + e); }
+                    }, "lobbies").start();
+                    break;
+                }
+
                 case "cmd":
                 {
                     // cmd <verb> [args...] -> "verb|arg|arg" verbatim; the game's
@@ -485,7 +512,7 @@ public class WOTestBot
                     break;
 
                 case "help":
-                    log("commands: follow <name> | offset <x> <y> | gear on/off | hitme <amount> | questme [key] [objective...] | questlistme | party <name> | kill | dmg <amount> | killin <sec> | dmgin <sec> <amount> | assist on/off [amount] | spawnmon [hint] [offX] [offY] [state] [heading] | monstate <0|1|2> | monheading <deg> | stopmon | spawn [template] [count] [dist] | cmd <verb> [args...] | log on/off | status | quit");
+                    log("commands: lobbies | follow <name> | offset <x> <y> | gear on/off | hitme <amount> | questme [key] [objective...] | questlistme | party <name> | kill | dmg <amount> | killin <sec> | dmgin <sec> <amount> | assist on/off [amount] | spawnmon [hint] [offX] [offY] [state] [heading] | monstate <0|1|2> | monheading <deg> | stopmon | spawn [template] [count] [dist] | cmd <verb> [args...] | log on/off | status | quit");
                     log("dev verbs (devCmd.ws): spawn|template|count|dist, dbg|text, nudgetest|offX|offY, killnearest|hint, dmgnearest|amount|hint, puppet|0/1, puppetmode|0-4");
                     break;
 

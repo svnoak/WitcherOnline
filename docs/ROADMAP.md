@@ -103,6 +103,11 @@ What the original plan asked for, and what we actually did:
 
 ### Smaller TODOs
 
+- **Lobbies** (2026-10-24, `HostRelay.cpp` + `lobby.ws`): in-game host, LAN beacon, main
+  menu "Lobby" list, Continue opens a lobby. Next: a second PC on the LAN; "Load game" and
+  "New game" should open a lobby too; a way to type an IP for internet play (the menu has no
+  text field: config.xml or console for now); port forwarding help or NAT traversal; the
+  harmless `receive error … WSACancelBlockingCall` logged on every server switch.
 - After a **server restart** a running game keeps sending (server re-accepts it) but
   applies nothing it receives: remote players time out ("disconnected"), dev commands
   never arrive. Seen 2026-10-24; the client logs only its first 5 receive errors

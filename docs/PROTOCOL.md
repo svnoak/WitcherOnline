@@ -119,6 +119,23 @@ Both the client ASI's duplicate filter (identical UPDATE4 from the same sender i
 dropped before it reaches script) and the server's self-echo (your own UPDATE4 comes
 back with your own id) apply to every field here — see `LEARNINGS.md`.
 
+## Lobby beacon (LAN discovery, UDP 40001)
+
+Sent once a second by a game hosting a lobby (`HostRelay.cpp`) to the IPv4 broadcast address
+and to `127.0.0.1`, port 40001. One tab-separated datagram, not part of the relay stream:
+
+| # | Field | Example |
+| --- | --- | --- |
+| 0 | tag | `WOLOBBY` |
+| 1 | beacon version | `1` |
+| 2 | lobby name | `Kim's lobby` |
+| 3 | relay UDP port | `40000` |
+| 4 | players in the lobby | `2` |
+
+The lobby's address is the datagram's source address. Listeners ignore other tags or
+versions and forget a lobby 4 s after its last beacon. The relay itself speaks exactly the
+server protocol above (same opcodes, framing and field escaping).
+
 ## Debug channel
 
 `WO_Send("dbg <text>")` → the client ASI writes `<text>` to
