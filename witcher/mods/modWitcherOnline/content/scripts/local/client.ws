@@ -4571,6 +4571,13 @@ statemachine class r_MultiplayerClient
 
         if(!gp)
         {
+            // The server echoes our own UPDATE4 back; we never register ourselves, so
+            // our echo always lands here. Not a missing UPDATE1 — stay silent.
+            if(serverPlayerId == WO_LocalId())
+            {
+                return;
+            }
+
             if((killSeq > 0 || dmgSeq > 0) && !woWarnedNoGp)
             {
                 woWarnedNoGp = true;
