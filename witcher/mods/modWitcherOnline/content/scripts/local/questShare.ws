@@ -203,6 +203,9 @@ public function WO_OnQuestEvent(gp : r_RemotePlayer, seq : int, payload : string
 	theGame.GetGuiManager().ShowNotification(gp.username + ": " + qTitle + " - " + oTitle);
 
 	WO_QsClearPin();
+	woQsPinQuestKey = qKey;
+	woQsPinLabel = gp.username + "'s quest: " + qTitle;
+	woQsPinDesc = oTitle;
 	if(hasPin && areaStr == NameToString(theGame.GetCommonMapManager().GetCurrentArea()))
 	{
 		WO_QsSetPin(pos);
@@ -212,11 +215,44 @@ public function WO_OnQuestEvent(gp : r_RemotePlayer, seq : int, payload : string
 // Partner's objective on our map. Default: a real quest-style map pin, attached
 // (EnableDynamicMappin, as vanilla quest functions do) to an invisible tagged
 // entity spawned at the objective. Runtime switch `pinmode` (dev channel/console):
-//   0 green user waypoint (default: the only style that shows)
-//   1 'QuestObjective'   2 'QuestReturn'   3 'QuestAvailable' (experimental: a spawned plain entity
-//   gets no map pin; vanilla attaches these to placed map-pin entities and quest NPCs)
+//   0 green user waypoint
+//   1 QuestObjective / 2 QuestReturn / 3 QuestAvailable on a plain FX entity (verified: no pin)
+//   4 / 5 / 6 the same on an invisible NPC (verified: shows). Default 4.
 @addField(r_MultiplayerClient)
 var woQsPinMode : int;
+@addField(r_MultiplayerClient)
+var woQsPinModeSet : bool;          // false until `pinmode` is used: the default (4) applies
+@addField(r_MultiplayerClient)
+var woQsPinQuestKey : string;       // the partner quest the pin belongs to
+@addField(r_MultiplayerClient)
+var woQsPinLabel : string;          // map hover title: "<name>'s quest: <title>"
+@addField(r_MultiplayerClient)
+var woQsPinDesc : string;           // map hover text: the partner's objective
+
+@addMethod(r_MultiplayerClient)
+public function WO_QsMode() : int
+{
+	if(!woQsPinModeSet) return 4;
+	return woQsPinMode;
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_QsPinLabel() : string
+{
+	return woQsPinLabel;
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_QsPinDesc() : string
+{
+	return woQsPinDesc;
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_QsPinQuestKey() : string
+{
+	return woQsPinQuestKey;
+}
 @addField(r_MultiplayerClient)
 var woQsPinEnt : CEntity;
 @addField(r_MultiplayerClient)
@@ -228,8 +264,8 @@ function WO_QsPinTypeName(mode : int) : name
 {
 	switch(mode)
 	{
-		case 2: return 'QuestReturn';
-		case 3: return 'QuestAvailable';
+		case 2: case 5: return 'QuestReturn';
+		case 3: case 6: return 'QuestAvailable';
 	}
 	return 'QuestObjective';
 }
@@ -254,7 +290,7 @@ public function WO_QsSetPin(pos : Vector)
 	woQsPinLast = pos;
 	area = theGame.GetCommonMapManager().GetCurrentArea();
 
-	if(woQsPinMode == 0)
+	if(WO_QsMode() == 0)
 	{
 		pos.Z = 0;
 		if(theGame.GetCommonMapManager().ToggleUserMapPin(area, pos, 0, false, true, idxAdd, idxRemove) != 0)
@@ -271,7 +307,14 @@ public function WO_QsSetPin(pos : Vector)
 		return;
 	}
 
-	// Quest-style pin on an invisible marker entity (the mod's empty FX entity).
+	// Quest-style pin on an invisible carrier: modes 1-3 the mod's empty FX entity
+	// (verified: no pin shows), modes 4-6 a hidden, inert NPC (the ghost template),
+	// since vanilla quests attach dynamic pins to NPCs.
+	if(WO_QsMode() >= 4)
+	{
+		WO_QsSpawnNpcPin(pos);
+		return;
+	}
 	playerPos = thePlayer.GetWorldPosition();
 	pos.Z = playerPos.Z;
 	template = (CEntityTemplate)LoadResource("dlc\dlc_mpmod\data\entities\fx_ent.w2ent", true);
@@ -288,9 +331,9 @@ public function WO_QsSetPin(pos : Vector)
 		return;
 	}
 	woQsPinEnt.AddTag(WO_QsPinTag());
-	theGame.GetCommonMapManager().EnableDynamicMappin(WO_QsPinTag(), true, WO_QsPinTypeName(woQsPinMode), false, true);
+	theGame.GetCommonMapManager().EnableDynamicMappin(WO_QsPinTag(), true, WO_QsPinTypeName(WO_QsMode()), false, true);
 	woQsPinActive = true;
-	WO_Dbg("QuestShare: partner quest pin '" + WO_QsPinTypeName(woQsPinMode) + "' at (" + FloatToStringPrec(pos.X, 0) + "," + FloatToStringPrec(pos.Y, 0) + ")");
+	WO_Dbg("QuestShare: partner quest pin '" + WO_QsPinTypeName(WO_QsMode()) + "' at (" + FloatToStringPrec(pos.X, 0) + "," + FloatToStringPrec(pos.Y, 0) + ")");
 }
 
 @addMethod(r_MultiplayerClient)
@@ -304,7 +347,7 @@ public function WO_QsClearPin()
 
 	if(woQsPinEnt)
 	{
-		theGame.GetCommonMapManager().EnableDynamicMappin(WO_QsPinTag(), false, WO_QsPinTypeName(woQsPinMode), false, true);
+		theGame.GetCommonMapManager().EnableDynamicMappin(WO_QsPinTag(), false, WO_QsPinTypeName(WO_QsMode()), false, true);
 		woQsPinEnt.Destroy();
 		woQsPinEnt = NULL;
 		return;
@@ -318,11 +361,12 @@ public function WO_QsSetPinMode(mode : int)
 {
 	var hadPin : bool;
 
-	if(mode < 0 || mode > 3) mode = 0;
+	if(mode < 0 || mode > 6) mode = 0;
 	hadPin = woQsPinActive;
 	WO_QsClearPin();
 	woQsPinMode = mode;
-	WO_Dbg("QuestShare: pin mode " + mode + " (0 waypoint, 1 QuestObjective, 2 QuestReturn, 3 QuestAvailable)");
+	woQsPinModeSet = true;
+	WO_Dbg("QuestShare: pin mode " + mode + " (0 waypoint; 1-3 entity, 4-6 invisible NPC: QuestObjective / QuestReturn / QuestAvailable)");
 	theGame.GetGuiManager().ShowNotification("partner pin mode " + mode);
 	if(hadPin && woQsPinHasLast) WO_QsSetPin(woQsPinLast);
 }
@@ -403,4 +447,80 @@ function WO_FindQuestByKey(key : string) : CJournalBase
 		}
 	}
 	return NULL;
+}
+
+// Pin carrier for modes 4-6: the ghost NPC template, hidden and inert.
+@addMethod(r_MultiplayerClient)
+public function WO_QsSpawnNpcPin(pos : Vector)
+{
+	var tags : array<name>;
+	var rot : EulerAngles;
+	var playerPos : Vector;
+	var carrier : CActor;
+
+	playerPos = thePlayer.GetWorldPosition();
+	pos.Z = playerPos.Z;
+	tags.PushBack(WO_QsPinTag());
+	woQsPinEnt = theGame.CreateEntity(getMaleTemp(), pos, rot, true, false, false, PM_DontPersist, tags);
+	carrier = (CActor)woQsPinEnt;
+	if(!carrier)
+	{
+		WO_Dbg("QuestShare: could not spawn NPC pin carrier");
+		woQsPinEnt = NULL;
+		return;
+	}
+	carrier.AddTag(WO_QsPinTag());
+	carrier.AddTag('MPEntity');             // every sync feature already ignores MPEntity actors
+	carrier.SetVisibility(false);
+	carrier.EnableCollisions(false);
+	carrier.EnableCharacterCollisions(false);
+	carrier.SetGameplayVisibility(false);
+	carrier.SetImmortalityMode(AIM_Invulnerable, AIC_Default, true);
+	carrier.SetTemporaryAttitudeGroup('friendly_to_player', AGP_Default);
+
+	theGame.GetCommonMapManager().EnableDynamicMappin(WO_QsPinTag(), true, WO_QsPinTypeName(WO_QsMode()), false, true);
+	woQsPinActive = true;
+	WO_Dbg("QuestShare: partner quest pin '" + WO_QsPinTypeName(WO_QsMode()) + "' on an invisible NPC at (" + FloatToStringPrec(pos.X, 0) + "," + FloatToStringPrec(pos.Y, 0) + ")");
+}
+
+// --- world map presentation of the partner pin ---
+// Vanilla derives a quest pin's legend category and hover text from the journal
+// objective behind pin.guid. Our pin has none, so it would land in a nameless
+// category with an empty hover box. Place it in the normal "Quest" category
+// (yellow while we follow that quest, white otherwise) and give it its own text.
+
+@wrapMethod(CR4MapMenu)
+function GetStoryQuestVisibleType(pin : SCommonMapPinInstance) : name
+{
+	var client : r_MultiplayerClient;
+	var vt : name;
+
+	vt = wrappedMethod(pin);
+	if(pin.tag != WO_QsPinTag()) return vt;
+
+	client = theGame.r_getMultiplayerClient();
+	if(client && client.WO_FollowKey() != "" && client.WO_FollowKey() == client.WO_QsPinQuestKey())
+	{
+		return 'QuestObjective';
+	}
+	return 'QuestObjectiveOther';
+}
+
+@wrapMethod(CR4MapMenu)
+function AddPinTypeData(out dataObject : CScriptedFlashObject, targetPin : SCommonMapPinInstance)
+{
+	var client : r_MultiplayerClient;
+	var following : bool;
+
+	wrappedMethod(dataObject, targetPin);
+	if(targetPin.tag != WO_QsPinTag()) return;
+
+	client = theGame.r_getMultiplayerClient();
+	if(!client) return;
+
+	following = client.WO_FollowKey() != "" && client.WO_FollowKey() == client.WO_QsPinQuestKey();
+	dataObject.SetMemberFlashString("label", client.WO_QsPinLabel());
+	dataObject.SetMemberFlashString("description", client.WO_QsPinDesc());
+	dataObject.SetMemberFlashBool("tracked", following);
+	dataObject.SetMemberFlashBool("highlighted", following);
 }

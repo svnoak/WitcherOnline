@@ -77,6 +77,9 @@ public class WOTestBot
     private static final int evEpoch = 1 + (int) ((System.currentTimeMillis() / 1000L) % 999_999L);
     private static int evNextSeq = 0;
     private static int qlistVer = 0;
+    // Last quest and quest-list payloads, resent when the followed game restarts (its copy is gone).
+    private static volatile String lastQuestPayload = null;
+    private static volatile String lastQlistTail = null;
     private static final java.util.ArrayDeque<String[]> evQueue = new java.util.ArrayDeque<>(); // {seq, type, payload}
     private static long evHeadFirstSent = 0;
     private static int evAckedByPeer = 0;     // highest of our seqs the followed player acked
@@ -162,7 +165,12 @@ public class WOTestBot
             if (epoch <= 0) return;
             if (epoch != peerEpoch)
             {
-                if (peerEpoch > 0) log(username + " restarted (event epoch " + peerEpoch + " -> " + epoch + ")");
+                if (peerEpoch > 0)
+                {
+                    log(username + " restarted (event epoch " + peerEpoch + " -> " + epoch + ")");
+                    if (lastQlistTail != null) { qlistVer++; queueEvent("qlist", qlistVer + lastQlistTail); }
+                    if (lastQuestPayload != null) queueEvent("quest", lastQuestPayload);
+                }
                 peerEpoch = epoch;
                 peerLastApplied = seq > 0 ? seq - 1 : 0;
             }
@@ -389,9 +397,12 @@ public class WOTestBot
                     String payload;
                     synchronized (posLock)
                     {
-                        payload = key + "|bot_fake_objective|Bot~Test~Quest|" + obj + "|" + areaName(parea)
+                        String title = key.equals("bot_side_1") ? "The~Bot's~Errand"
+                                : key.equals("bot_contract_1") ? "Contract:~Wolves~of~the~Bot" : "Bot~Test~Quest";
+                        payload = key + "|bot_fake_objective|" + title + "|" + obj + "|" + areaName(parea)
                                 + "|" + (px + 20) + "|" + py + "|1";
                     }
+                    lastQuestPayload = payload;
                     queueEvent("quest", payload);
                     break;
                 }
@@ -400,11 +411,12 @@ public class WOTestBot
                 {
                     // questlistme — pretend the bot has three active quests (partyQuests.ws):
                     // one the player shares (Q001 Find Yennefer), two only the bot has.
-                    qlistVer++;
-                    queueEvent("qlist", qlistVer + "|0|1|"
+                    lastQlistTail = "|0|1|"
                             + "Q001~Find~Yennefer^Lilac~and~Gooseberries^0;"
                             + "bot_side_1^The~Bot's~Errand^2^2@Find~the~bot's~sword#1@Return~the~sword~to~the~bot;"
-                            + "bot_contract_1^Contract:~Wolves~of~the~Bot^3^1@Kill~wolves~2/5");
+                            + "bot_contract_1^Contract:~Wolves~of~the~Bot^3^1@Kill~wolves~2/5";
+                    qlistVer++;
+                    queueEvent("qlist", qlistVer + lastQlistTail);
                     break;
                 }
 

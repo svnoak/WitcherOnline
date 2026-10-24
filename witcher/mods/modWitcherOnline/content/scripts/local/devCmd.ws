@@ -196,7 +196,7 @@ public function WO_RunDevCmd(cmd : string)
 	}
 	else if(verb == "pinmode")
 	{
-		// pinmode|<0-3> — partner pin style (questShare.ws): 0 waypoint (default), 1-3 quest pin types (experimental, do not show)
+		// pinmode|<0-3> — partner pin style (questShare.ws): 0 waypoint (default), 1-3 quest pins on an entity (do not show), 4-6 on an invisible NPC
 		WO_QsSetPinMode(WO_DevArgInt(args, 0, 0));
 	}
 	else if(verb == "trackpartner")

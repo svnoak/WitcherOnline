@@ -283,8 +283,11 @@ with status and counts ("Kill wolves 2/5").
 
 Run 2026-10-24: all four passed by eye. Known limits: the journal cannot track nothing, so
 while following your own last quest keeps its highlighted map markers and the fullscreen
-map panel; quest-style partner pins do not show (dynamic map pins need map-pin entities or
-NPCs), so the partner pin stays a green waypoint (`pinmode` 1–3 are experiments).
+map panel. Partner pins: dynamic map pins do not show on a spawned FX entity (`pinmode`
+1–3) but do show on a spawned NPC, so the default (`pinmode` 4) is a QuestObjective pin on
+an invisible, inert ghost-template NPC (verified by eye). Mode 0 is the old green waypoint.
+Map screen (verified 2026-10-24): the partner pin sits in the "Quest" legend category (yellow while followed,
+white otherwise) and its hover box reads "<name>'s quest: <title>" over the objective.
 
 ## What is deliberately NOT tested
 
