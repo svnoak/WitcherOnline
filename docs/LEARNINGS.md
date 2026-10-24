@@ -99,6 +99,9 @@ Read before touching scripts, the wire, or NPC AI. Newest at the bottom of each 
   screens under `"CR4<MenuName>"`. Focus loss pauses under `"Constrained"`; the engine
   notifies only menus (`OnChangedConstrainedState`), and nothing in script ticks while
   paused, so it can only be avoided natively (window subclass, `FocusKeeper.cpp`).
+- **Never lift the pause of a screen with a 3D preview.** With `InventoryMenu` or `GlossaryBestiaryMenu` unpaused the game hangs (main thread
+  spinning in engine code, 100% of a core, no crash dump) — both machines, 2026-10-24. The map,
+  journal and Escape menu run fine unpaused. `WO_LiveMenuKeepsPaused` lists the exceptions.
 
 ## Process
 

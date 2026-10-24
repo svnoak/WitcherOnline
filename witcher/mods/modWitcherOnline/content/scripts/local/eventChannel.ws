@@ -21,6 +21,8 @@
 //   32 evPayload str    type-specific; "none"
 //   33 evAck     str    "name:epoch:seq/name:epoch:seq" = highest seq applied per sender; "none"
 //
+// Types: focus, qlist, quest (partyFocus/partyQuests), hit (hitRelay), down, up (downed.ws).
+//
 // Adding an event type: WO_EventQueue("mytype", payload) on the sender, one branch
 // in WO_DispatchEvent on the receiver.
 
@@ -274,6 +276,10 @@ public function WO_DispatchEvent(gp : r_RemotePlayer, seq : int, evType : string
 	else if(evType == "hit")
 	{
 		WO_OnHitEvent(gp, seq, payload);
+	}
+	else if(evType == "down" || evType == "up")
+	{
+		WO_OnDownEvent(gp, seq, evType, payload);
 	}
 	else
 	{

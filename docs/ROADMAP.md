@@ -126,6 +126,9 @@ What the original plan asked for, and what we actually did:
 - `start-testbot.cmd` still runs the bot in the foreground; the headless launch is
   `java -cp server\tools WOTestBot 127.0.0.1 40000 AAABot < NUL > bot.log`.
 - Loot for mirrored kills (see Open questions). XP is already granted: verified 2026-10-24.
+- Downed (`downed.ws`) polish: the partner sees your ghost standing, not lying (no downed pose is
+  synced); monsters on the partner's side keep targeting a downed ghost; Geralt stands up after the
+  knockdown animation instead of staying on the ground.
 
 ## Open questions
 

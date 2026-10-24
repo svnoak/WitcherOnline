@@ -324,6 +324,16 @@ Bot: `offset 60 0` to stand away. Run 2026-10-24: four travels landed on the gro
 6.1 / -0.3 / -8.3 / 2.8 ("works like a charm"). Combat refusal not yet tried. Before this the
 pin teleported to the reported X/Y at the reported height and left you inside terrain.
 
+**Downed, revive, respawn** (`downed.ws`): needs a lobby with another player. `wodown` in the
+console (or let a monster finish you): knocked down, "You are down!", log `Downed: knocked down`.
+- Partner stands next to you 3 s: `Downed: <name> is reviving`, then `stood up (revived by …, hp=…)` at 30%.
+- Nobody comes: notices at 20 / 10 / 5 s, `bled out`, 15 s later `stood up (respawned …)` next to
+  the partner at 50%.
+- Partner's log: `Downed: #n <you> is down` and `is up (…)`.
+- Both down: each bleeds out and respawns. The partner leaves: `dying for real`, vanilla death screen.
+- Alone or outside a lobby: a lethal hit kills you as before.
+Not yet run in-engine.
+
 ## What is deliberately NOT tested
 
 - WitcherScript logic beyond "does it compile + does the smoke loop behave" — no unit

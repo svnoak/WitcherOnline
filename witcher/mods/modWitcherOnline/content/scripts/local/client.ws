@@ -6608,6 +6608,8 @@ statemachine class r_MultiplayerClient
         WO_TickSharedAggro();   // sharedAggro.ws: runtime-toggled, no-op when off
         WO_TickDodgeWatch();    // hitRelay.ws: dodge grace window
         WO_TickLobbyParty();    // lobby.ws: join the lobby host's party automatically
+        WO_TickDowned();        // downed.ws: bleed-out, revive and respawn
+        WO_TickRegionPins();    // travelToPlayer.ws: map pins for players in other regions
         WO_TickQuestShare();    // questShare.ws: tracked quest -> party (1 s check)
         WO_TickPartyQuestList(); // partyQuests.ws: active quest list -> party (5 s check)
         list += WO_GatherMonsterData();

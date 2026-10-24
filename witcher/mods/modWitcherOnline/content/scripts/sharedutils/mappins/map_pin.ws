@@ -145,6 +145,12 @@ class MP_SU_MapPin {
       }
     }
 
+    // A player in another region (travelToPlayer.ws WO_TickRegionPins): no travel across worlds.
+    if (StrBeginsWith(tag, "MPRegion_")) {
+      theGame.GetGuiManager().ShowNotification(label + " is in another region. Travel there first, then use their marker.");
+      return;
+    }
+
     // Player pins: WitcherOnline travel rules (travelToPlayer.ws): ground, combat check.
     if (StrBeginsWith(tag, "MPGhost_")) {
       why = theGame.r_getMultiplayerClient().WO_TravelToPlayerNum(playerId, position);

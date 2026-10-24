@@ -62,7 +62,7 @@ fork additions. Sender side is `wo_get4`; both must stay in lockstep with this t
 | **28** | str | **devCmd** (`verb\|arg\|arg…`, "none"; applied once per seq increase, same party only, while `WO_DevCommandsEnabled()`) |
 | **29** | int | **evEpoch** — reliable event channel (`eventChannel.ws`): sender's random per-launch id |
 | **30** | int | **evSeq** — seq of the event in this packet (0 = none); the sender repeats its oldest unacked event every packet |
-| **31** | str | **evType** — `hit` (relayed monster hit, `hitRelay.ws`), `quest` (tracked quest, `questShare.ws`), `qlist` (active quest list, `partyQuests.ws`), `focus` (party focus, `partyFocus.ws`); "none" |
+| **31** | str | **evType** — `hit` (relayed monster hit, `hitRelay.ws`), `quest` (tracked quest, `questShare.ws`), `qlist` (active quest list, `partyQuests.ws`), `focus` (party focus, `partyFocus.ws`), `down` / `up` (downed state, `downed.ws`); "none" |
 | **32** | str | **evPayload** — type-specific, pipe-separated, no spaces; "none" |
 | **33** | str | **evAck** — `name:epoch:seq/…`: per sender, the highest seq this client applied; "none" |
 | **34** | int | **monCount** (0–6; monster position block, rung 3; 0 when `MPGhosts_MonsterSync` is off) |
@@ -87,6 +87,10 @@ or when no local copy is found.
 `status@title#status@title` or `-`, at most 8, status 1 active / 2 success / 3 failed; text with space → `~`,
 `|` → `/`, `;` → `,`, `^` → `'`, `#` → `+`, `@` → `a`). Sent when the active quest list changes (checked every 5 s)
 and every 60 s. The receiver shows it in the quest journal (`partyQuests.ws`).
+
+`down` payload: `1`. `up` payload: why the sender is standing again: `revived~by~<name>`, `respawned` or `died`
+(spaces sent as `~`). Receivers keep the set of downed partners
+for the notice and the all-down rule (`downed.ws`).
 
 `focus` payload: `questKey|questTitle|owner` from the party leader only (`partyFocus.ws`): the
 leader's journal Track picks the party focus. Receivers track it if their journal has it,

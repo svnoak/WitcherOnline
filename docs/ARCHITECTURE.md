@@ -37,7 +37,8 @@ recompiled by the game at launch when mod files change. Fork files under `local/
 | `areaCompat.ws` | Remastered area-name ↔ enum helpers |
 | `lobby.ws` | lobbies: `WO_Lobby` native, main-menu "Lobby" list, Escape-menu "Open lobby", console commands |
 | `liveMenus.ws` | menus do not pause the world while others are online |
-| `travelToPlayer.ws` | travel to a player from their map pin: ground landing, refused while they are in combat |
+| `travelToPlayer.ws` | travel to a player from their map pin: ground landing, refused while they are in combat; map pins for players in other regions (click: "travel there first") |
+| `downed.ws` | lethal hit in a lobby with others knocks you down: revive (stand 2 m / 3 s, 30% HP), 30 s bleed-out, 15 s respawn at a partner (50% HP), vanilla death only when nobody else is in the lobby |
 
 **Native imports** — the bridge
 `WitcherNativeBridge.asi` (upstream, rebuilt for Remastered) hooks the script VM
@@ -161,6 +162,13 @@ ordinary client on `127.0.0.1`, so script code cannot tell a lobby from the serv
   subclasses the game window and swallows the deactivation messages, so alt-tab does not
   apply the engine's `Constrained` pause. Both apply only in a lobby (hosted or joined) with
   another player connected (`WO_InLobbyWithOthers` / `InLobbyWithOthers`); otherwise vanilla.
+- **Downed instead of dead** (`downed.ws`): in a lobby with others, a lethal hit (caught in
+  `W3PlayerWitcher.OnTakeDamage`, where vanilla checks Undying) leaves 1 HP, knocks you down,
+  blocks all actions and makes you invulnerable (`AIC_Cheat` channel). Your own game measures
+  partner ghosts: one within 2 m for 3 s revives you at 30%. After 30 s you bleed out; 15 s
+  later you stand up next to a standing partner in your area at 50%. Nobody else in the lobby means
+  vanilla death; everyone down is not (a load would reset only one world). Partners hear `down` / `up` on the event channel.
+  Quest, kill-trigger, trap and falling kills stay real. Console test: `wodown`.
   Console: `wohost`, `wojoin <ip>`, `wolobbies`, `wojoinlan <i>`, `woleave`, `wostatus`.
 - **Internet play** needs the host's UDP port forwarded (no NAT traversal yet).
 
