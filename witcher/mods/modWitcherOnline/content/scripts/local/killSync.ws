@@ -456,6 +456,22 @@ function WO_ShouldSyncHitOn(npc : CNewNPC) : bool
 	return client.WO_IsNudgeableMonster(npc);
 }
 
+// Same rule for a kill, minus IsAlive(): OnDeath runs after the actor is already dead
+// (verified 2026-10-24: 21 hit reports on two wolves, zero kill reports).
+function WO_ShouldSyncKillOn(npc : CNewNPC) : bool
+{
+	var client : r_MultiplayerClient;
+
+	if(!npc || !thePlayer) return false;
+	client = theGame.r_getMultiplayerClient();
+	if(!client) return false;
+	if(client.woApplyingSyncedDamage) return false;
+	if(npc.HasTag('MPEntity')) return false;
+	if(npc.GetAttitude(thePlayer) != AIA_Hostile) return false;
+	if(npc.IsImmortal() || npc.IsInvulnerable() || npc.WillBeUnconscious() || npc.IsKnockedUnconscious() || npc.IsInFistFightMiniGame()) return false;
+	return true;
+}
+
 // Record kills made by the local player.
 @wrapMethod(CNewNPC)
 function OnDeath( damageAction : W3DamageAction )
@@ -463,17 +479,22 @@ function OnDeath( damageAction : W3DamageAction )
 	var attackerActor : CActor;
 	var eligible : bool;
 
-	eligible = WO_ShouldSyncHitOn(this);
+	eligible = WO_ShouldSyncKillOn(this);
 
 	wrappedMethod(damageAction);
 
-	if(damageAction && eligible)
+	if(damageAction)
 	{
 		attackerActor = (CActor)damageAction.attacker;
 
-		if(attackerActor == thePlayer)
+		if(attackerActor == thePlayer && !this.HasTag('MPEntity'))
 		{
-			theGame.r_getMultiplayerClient().WO_RecordMonsterKill(this);
+			// One line per kill we make: cheap, and the only way to see a dropped kill.
+			WO_Dbg("KillSync: we killed '" + this.GetDisplayName() + "' -> " + WO_B(eligible) + " (1 = sent)");
+			if(eligible)
+			{
+				theGame.r_getMultiplayerClient().WO_RecordMonsterKill(this);
+			}
 		}
 	}
 }

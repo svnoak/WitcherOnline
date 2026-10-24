@@ -217,9 +217,11 @@ it from its own copy of the monster. Filter the log on `HitRelay:`.
    logs `HitRelay: #N from AAABot 'Wolf' types=1:150.0 vitality A -> B` and you take a
    light hit. `-> NO local attacker` means no eligible hostile within 15 m of you.
 4. **Local defence**: `hitme 150` while dodging → `-> DODGED locally`, no damage.
-5. **Beasts count now**: your own sword hits on wolves are sent to the party
-   (`WO_IsNudgeableMonster` instead of `IsMonster()`); with the bot in party the bot's
-   log shows nothing new (it does not parse damage), so check the next two-machine test.
+5. **Our hits/kills on beasts are sent**: fight wolves with `assist off`. The bot logs
+   `DMG report #N from Kim: wolf amount=…` per hit and `KILL report #N … wolf` per kill;
+   your log shows `KillSync: we killed 'Wolf' -> 1 (1 = sent)`. Verified 2026-10-24 for
+   damage (21 reports, two wolves); kills were dropped then (OnDeath runs after death,
+   see LEARNINGS); fix verified the same day (`KILL report #1 … wolf`, ~110 ms).
 
 ## What is deliberately NOT tested
 

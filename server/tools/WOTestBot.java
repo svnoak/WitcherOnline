@@ -74,6 +74,8 @@ public class WOTestBot
     private static volatile String hitFields = "0\tnone\tnone\tnone\t0\t0\t0";
     private static final AtomicInteger hitSeq = new AtomicInteger(0);
     private static int lastHitSeqSeen = -1;
+    private static int lastKillSeqSeen = -1;
+    private static int lastDmgSeqSeen = -1;
     private static volatile double monOffX = 5.0, monOffY = 0.0;
     private static volatile String monHint = "none";
     private static volatile boolean reportMonster = false;
@@ -386,6 +388,32 @@ public class WOTestBot
                 if ((opcode.equals("UPDATE1A") || opcode.equals("UPDATE1B")) && username.equals(followName) && parts.length >= 5)
                 {
                     captureGear(opcode, parts);
+                }
+
+                // Kill / damage sync reports from the followed player (UPDATE4 16-20, 21-26),
+                // so "our hits on X are sent" can be checked without a second game.
+                if (opcode.equals("UPDATE4") && username.equals(followName) && parts.length >= 30)
+                {
+                    try
+                    {
+                        int kSeq = Integer.parseInt(parts[19]);
+                        if (kSeq != lastKillSeqSeen)
+                        {
+                            boolean first = lastKillSeqSeen < 0;
+                            lastKillSeqSeen = kSeq;
+                            if (!first && kSeq > 0)
+                                log("KILL report #" + kSeq + " from " + username + ": " + parts[20] + " at (" + parts[21] + "," + parts[22] + ")");
+                        }
+                        int dSeq = Integer.parseInt(parts[24]);
+                        if (dSeq != lastDmgSeqSeen)
+                        {
+                            boolean first = lastDmgSeqSeen < 0;
+                            lastDmgSeqSeen = dSeq;
+                            if (!first && dSeq > 0)
+                                log("DMG report #" + dSeq + " from " + username + ": " + parts[25] + " amount=" + parts[29]);
+                        }
+                    }
+                    catch (NumberFormatException ignored) { }
                 }
 
                 // Hit relay aimed at us: UPDATE4 logical field k sits at parts[3 + k].

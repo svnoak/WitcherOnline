@@ -87,6 +87,8 @@ Read before touching scripts, the wire, or NPC AI. Newest at the bottom of each 
 
 ## Process
 
+- `CNewNPC.OnDeath` runs after the actor is dead: `IsAlive()` is already false, so an
+  eligibility rule that checks it drops every kill. Use a kill-specific check.
 - `W3DamageAction.DealsAnyDamage()` reads `processedDmg`, which is 0 until the processor has
   run: useless as a filter at the start of `ProcessAction`. Use `GetDamageValueTotal()`.
 - In-game notifications are a terrible debug channel (queued, lag under load, hid a
