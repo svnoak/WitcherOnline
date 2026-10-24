@@ -1163,6 +1163,18 @@ static std::string HandleLobbyCommand(const std::string &command)
 			}
 			if (f.size() < 3)
 				return "error: bad lobby entry";
+			if (f.size() >= 5 && f[4] == "1" && wo_host::IsRunning())
+			{
+				// Our own lobby: rejoin it locally, never close it.
+				if (ip != "127.0.0.1")
+				{
+					std::string err = SwitchServer("127.0.0.1", std::to_string(wo_host::Port()));
+					if (!err.empty())
+						return "error: " + err;
+				}
+				g_inLobby = false;
+				return "ok back in my lobby on port " + std::to_string(wo_host::Port());
+			}
 			targetIp = f[1];
 			targetPort = f[2];
 		}

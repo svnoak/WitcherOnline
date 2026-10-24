@@ -21,6 +21,6 @@ namespace wo_host
 
 	// LAN discovery listener (any game, host or not). Safe to call more than once.
 	void StartDiscovery();
-	// Lobbies heard in the last few seconds: "name|ip|port|players;name|ip|port|players"
+	// Lobbies heard in the last few seconds: "name|ip|port|players|mine;..." (mine: 1 = the one we host)
 	std::string ListLobbies();
 } // namespace wo_host

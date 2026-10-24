@@ -23,6 +23,7 @@ function WO_LobbyListText(list : string) : string
 	var addr : string;
 	var portStr : string;
 	var players : string;
+	var mine : string;
 	var tail : string;
 	var text : string;
 	var i : int;
@@ -40,8 +41,11 @@ function WO_LobbyListText(list : string) : string
 		}
 		if(!StrSplitFirst(item, "|", lobbyName, tail)) continue;
 		if(!StrSplitFirst(tail, "|", addr, tail)) continue;
-		if(!StrSplitFirst(tail, "|", portStr, players)) continue;
+		if(!StrSplitFirst(tail, "|", portStr, tail)) continue;
+		mine = "0";
+		if(!StrSplitFirst(tail, "|", players, mine)) players = tail;
 		if(text != "") text += "<br>";
+		if(mine == "1") lobbyName = "Your lobby: " + lobbyName;
 		text += "" + i + ": " + lobbyName + " (" + players + " players) " + addr + ":" + portStr;
 		i += 1;
 	}
@@ -178,6 +182,7 @@ function WO_LobbyMenuItem() : CScriptedFlashObject
 	var addr : string;
 	var portStr : string;
 	var players : string;
+	var mine : string;
 	var tail : string;
 	var leafType : int;
 	var i : int;
@@ -203,11 +208,23 @@ function WO_LobbyMenuItem() : CScriptedFlashObject
 		}
 		if(!StrSplitFirst(item, "|", lobbyName, tail)) continue;
 		if(!StrSplitFirst(tail, "|", addr, tail)) continue;
-		if(!StrSplitFirst(tail, "|", portStr, players)) continue;
-		children.PushBackFlashObject(WO_LobbyEntry("wo_lobby_join" + i,
-			"Join " + lobbyName + " (" + players + ")",
-			"Join this lobby at " + addr + ":" + portStr + " and continue your last save. You keep your own save and quests.",
-			WO_LobbyJoinTag(i), leafType));
+		if(!StrSplitFirst(tail, "|", portStr, tail)) continue;
+		mine = "0";
+		if(!StrSplitFirst(tail, "|", players, mine)) players = tail;
+		if(mine == "1")
+		{
+			children.PushBackFlashObject(WO_LobbyEntry("wo_lobby_join" + i,
+				"Your lobby (" + players + ")",
+				"You are hosting this lobby on port " + portStr + ". Continue your last save in it.",
+				WO_LobbyJoinTag(i), leafType));
+		}
+		else
+		{
+			children.PushBackFlashObject(WO_LobbyEntry("wo_lobby_join" + i,
+				"Join " + lobbyName + " (" + players + ")",
+				"Join this lobby at " + addr + ":" + portStr + " and continue your last save. You keep your own save and quests.",
+				WO_LobbyJoinTag(i), leafType));
+		}
 		i += 1;
 	}
 	if(i == 0)

@@ -305,7 +305,8 @@ Stop the Java server first if it runs on the same machine (port 40000), or set
 
 Run 2026-10-24: 2–4 passed from the logs with the bot (beacon from 192.168.8.22, the bot's
 quest list, tracked quest and partner pin arrived through the lobby). Not yet tried: a
-second PC joining over the LAN, joining from the "Lobby" list, `leave`.
+second PC joining over the LAN, `leave`. Your own lobby is listed as "Your lobby (n)"; choosing it
+rejoins it without closing it (verified 2026-10-24 after quitting to the main menu).
 
 ## What is deliberately NOT tested
 

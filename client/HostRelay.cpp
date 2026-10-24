@@ -522,7 +522,8 @@ namespace wo_host
 			}
 			if (!out.empty())
 				out += ";";
-			out += Clean(it->second.name) + "|" + it->second.ip + "|" + std::to_string(it->second.port) + "|" + std::to_string(it->second.players);
+			const bool mine = g_running.load() && it->second.port == g_port && it->second.name == g_lobbyName;
+			out += Clean(it->second.name) + "|" + it->second.ip + "|" + std::to_string(it->second.port) + "|" + std::to_string(it->second.players) + "|" + (mine ? "1" : "0");
 			++it;
 		}
 		return out;
