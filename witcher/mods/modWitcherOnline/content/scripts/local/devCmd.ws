@@ -189,6 +189,11 @@ public function WO_RunDevCmd(cmd : string)
 		// aggroprobe — log every nearby hostile's target and attitude toward each party ghost
 		WO_AggroProbe();
 	}
+	else if(verb == "trackpartner")
+	{
+		// trackpartner — track the quest the partner tracks, if our journal has it (questShare.ws)
+		WO_TrackPartnerQuest();
+	}
 	else if(verb == "killnearest")
 	{
 		// killnearest|<hint=""> — through the kill-sync receive path at the player

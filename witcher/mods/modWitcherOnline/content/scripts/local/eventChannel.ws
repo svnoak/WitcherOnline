@@ -259,7 +259,11 @@ public function WO_EventReadAcks(gp : r_RemotePlayer, ackStr : string)
 @addMethod(r_MultiplayerClient)
 public function WO_DispatchEvent(gp : r_RemotePlayer, seq : int, evType : string, payload : string)
 {
-	if(evType == "hit")
+	if(evType == "quest")
+	{
+		WO_OnQuestEvent(gp, seq, payload);
+	}
+	else if(evType == "hit")
 	{
 		WO_OnHitEvent(gp, seq, payload);
 	}

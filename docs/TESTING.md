@@ -231,6 +231,28 @@ it from its own copy of the monster. Filter the log on `HitRelay:`.
    damage (21 reports, two wolves); kills were dropped then (OnDeath runs after death,
    see LEARNINGS); fix verified the same day (`KILL report #1 … wolf`, ~110 ms).
 
+### Quest visibility checklist (`questShare.ws`, event type `quest`)
+
+Read-only. Filter the log on `QuestShare:`; the bot logs your quest events as `EVENT … quest`.
+
+Run 2026-10-24, all steps passed in the log: your tracked quest reached the bot 42 ms after
+loading (`Q001 Find Yennefer`, Lilac and Gooseberries); `questme` gave `in my journal: no` and
+a waypoint 20 m east; `questme Q001~Find~Yennefer …` gave `yes, active` (so
+`GetEntryByString` accepts `baseName`); `trackpartner` tracked it. Notification and waypoint
+not yet confirmed by eye.
+
+1. **Compile**: launch; `questShare.ws` must compile.
+2. **Send**: with the bot in party, your game logs `QuestShare: tracking changed -> key|…`
+   within a second of loading, and the bot logs `EVENT #N from Kim: quest …`. Switch the
+   tracked quest in the journal → a new event within ~1 s.
+3. **Receive**: `questme` → notification "AAABot: Bot Test Quest - Follow the bot", a
+   waypoint 20 m east of you on the map, and `QuestShare: AAABot tracks … | in my journal: no`.
+4. **Same quest**: copy your own quest key from step 2's log, `questme <thatKey>` → the log
+   says `in my journal: yes, active`; console `trackpartner` (or `cmd trackpartner`)
+   → `now tracking …`. This is also the check that `GetEntryByString` accepts `baseName`.
+5. **Pin cleanup**: a second `questme` with another objective moves the waypoint; the old
+   one disappears.
+
 ## What is deliberately NOT tested
 
 - WitcherScript logic beyond "does it compile + does the smoke loop behave" — no unit

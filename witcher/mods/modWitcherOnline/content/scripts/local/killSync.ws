@@ -39,7 +39,7 @@ function WO_KillHintFor(victim : CActor) : string
 {
 	var nameHint : string;
 
-	nameHint = StrReplace(StrLower(victim.GetDisplayName()), " ", "_");
+	nameHint = StrReplaceAll(StrLower(victim.GetDisplayName()), " ", "_");
 
 	if(nameHint == "")
 	{

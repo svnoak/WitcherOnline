@@ -116,6 +116,25 @@ public class WOTestBot
         }
     }
 
+    // Classic EAreaName value (wire) -> Remastered area name (what GetCurrentArea returns).
+    private static String areaName(int area)
+    {
+        switch (area)
+        {
+            case 1: return "AN_NMLandNovigrad";
+            case 2: return "AN_Skellige_ArdSkellig";
+            case 3: return "AN_Kaer_Morhen";
+            case 4: return "AN_Prologue_Village";
+            case 5: return "AN_Wyzima";
+            case 6: return "AN_Island_of_Myst";
+            case 7: return "AN_Spiral";
+            case 8: return "AN_Prologue_Village_Winter";
+            case 9: return "AN_Velen";
+            case 11: return "AN_Bob";
+            default: return "none";
+        }
+    }
+
     private static void queueEvent(String type, String payload)
     {
         synchronized (evLock)
@@ -357,6 +376,25 @@ public class WOTestBot
                     break;
                 }
 
+                case "questme":
+                {
+                    // questme [questKey] [objective words...] — pretend the bot tracks a quest
+                    // whose objective pin is 20 m east of the followed player (questShare.ws).
+                    if (!hasPos) { log("no position known yet"); break; }
+                    String key = parts.length > 1 ? parts[1] : "bot_fake_quest";
+                    StringBuilder obj = new StringBuilder();
+                    for (int i = 2; i < parts.length; i++) { if (obj.length() > 0) obj.append('~'); obj.append(parts[i]); }
+                    if (obj.length() == 0) obj.append("Follow~the~bot");
+                    String payload;
+                    synchronized (posLock)
+                    {
+                        payload = key + "|bot_fake_objective|Bot~Test~Quest|" + obj + "|" + areaName(parea)
+                                + "|" + (px + 20) + "|" + py + "|1";
+                    }
+                    queueEvent("quest", payload);
+                    break;
+                }
+
                 case "gear":
                     // gear on|off — copy the followed player's equipment so the ghost is visible (default on)
                     mirrorGear = parts.length < 2 || parts[1].equalsIgnoreCase("on");
@@ -422,7 +460,7 @@ public class WOTestBot
                     break;
 
                 case "help":
-                    log("commands: follow <name> | offset <x> <y> | gear on/off | hitme <amount> | party <name> | kill | dmg <amount> | killin <sec> | dmgin <sec> <amount> | assist on/off [amount] | spawnmon [hint] [offX] [offY] [state] [heading] | monstate <0|1|2> | monheading <deg> | stopmon | spawn [template] [count] [dist] | cmd <verb> [args...] | log on/off | status | quit");
+                    log("commands: follow <name> | offset <x> <y> | gear on/off | hitme <amount> | questme [key] [objective...] | party <name> | kill | dmg <amount> | killin <sec> | dmgin <sec> <amount> | assist on/off [amount] | spawnmon [hint] [offX] [offY] [state] [heading] | monstate <0|1|2> | monheading <deg> | stopmon | spawn [template] [count] [dist] | cmd <verb> [args...] | log on/off | status | quit");
                     log("dev verbs (devCmd.ws): spawn|template|count|dist, dbg|text, nudgetest|offX|offY, killnearest|hint, dmgnearest|amount|hint, puppet|0/1, puppetmode|0-4");
                     break;
 
