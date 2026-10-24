@@ -308,6 +308,15 @@ quest list, tracked quest and partner pin arrived through the lobby). Not yet tr
 second PC joining over the LAN, `leave`. Your own lobby is listed as "Your lobby (n)"; choosing it
 rejoins it without closing it (verified 2026-10-24 after quitting to the main menu).
 
+**Live menus and focus** (`liveMenus.ws`, `FocusKeeper.cpp`): in a lobby with another player,
+open the Escape menu, inventory, journal, map, alchemy: log `LiveMenus: … after: paused=0`.
+Run 2026-10-24: verified by eye that Geralt keeps taking wolf bites with the Escape menu
+open and while alt-tabbed (log: `focus: kept running through WM_ACTIVATE / WM_ACTIVATEAPP /
+WM_KILLFOCUS`); Escape, menu hub, inventory, journal and map logged unpaused. Alchemy needed
+the `CR4<MenuName>` rule (not re-tested). Escape-menu "Open lobby" / "Close lobby" verified.
+Test dummies: `cmd spawn wolf 1 6 immortal`; turn the bot's `assist` off first, or it kills
+the test monster.
+
 ## What is deliberately NOT tested
 
 - WitcherScript logic beyond "does it compile + does the smoke loop behave" — no unit

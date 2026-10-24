@@ -161,6 +161,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="framework.h" />
+    <ClInclude Include="FocusKeeper.h" />
     <ClInclude Include="HostRelay.h" />
     <ClInclude Include="NativeBridge.h" />
     <ClInclude Include="pch.h" />
@@ -168,6 +169,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="dllmain.cpp" />
+    <ClCompile Include="FocusKeeper.cpp" />
     <ClCompile Include="HostRelay.cpp" />
     <ClCompile Include="NativeBridge.cpp" />
     <ClCompile Include="pch.cpp">

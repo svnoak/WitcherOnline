@@ -35,7 +35,8 @@ recompiled by the game at launch when mod files change. Fork files under `local/
 | `devCmd.ws` | test tooling: bot→game command channel (`spawn`, `dbg`, `nudgetest`, …) |
 | `monsterPuppet.ws` | rung 4 (branch `rung4-monster-authority`): forced follow-tree puppeting of matched copies |
 | `areaCompat.ws` | Remastered area-name ↔ enum helpers |
-| `lobby.ws` | lobbies: `WO_Lobby` native, main-menu "Lobby" list, Continue opens a lobby, console commands |
+| `lobby.ws` | lobbies: `WO_Lobby` native, main-menu "Lobby" list, Escape-menu "Open lobby", console commands |
+| `liveMenus.ws` | menus do not pause the world while others are online |
 
 **Native imports** — the bridge
 `WitcherNativeBridge.asi` (upstream, rebuilt for Remastered) hooks the script VM
@@ -146,7 +147,15 @@ ordinary client on `127.0.0.1`, so script code cannot tell a lobby from the serv
   `join <ip> [port]`, `joinlan <i>`, `leave` (back to config.xml's server), `list`, `status`.
   Port default: `<HostPort>` in config.xml, else 40000.
 - **Main menu** (`lobby.ws`): a "Lobby" entry after Continue lists LAN lobbies; joining one
-  continues the last save in that lobby. "Continue" opens a lobby unless one was just joined.
+  continues the last save in that lobby. Continue stays single player. In game, the Escape
+  menu has "Open lobby" (or "Close lobby" / "Leave lobby"): hosting is opt-in because it
+  changes gameplay (below).
+- **No pausing while others are online**: `liveMenus.ws` lifts the menu pauses right after
+  each menu applies them (script reasons `menus`, `MapMenuNotTraveling`; engine reasons
+  `CR4CommonIngameMenu` for Escape and `CR4<MenuName>` for some screens). `FocusKeeper.cpp`
+  subclasses the game window and swallows the deactivation messages, so alt-tab does not
+  apply the engine's `Constrained` pause. Both apply only in a lobby (hosted or joined) with
+  another player connected (`WO_InLobbyWithOthers` / `InLobbyWithOthers`); otherwise vanilla.
   Console: `wohost`, `wojoin <ip>`, `wolobbies`, `wojoinlan <i>`, `woleave`, `wostatus`.
 - **Internet play** needs the host's UDP port forwarded (no NAT traversal yet).
 

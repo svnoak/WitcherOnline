@@ -93,6 +93,12 @@ Read before touching scripts, the wire, or NPC AI. Newest at the bottom of each 
   `characters\npc_entities\monsters\wolf_lvl1.w2ent`; force hostility with
   `SetTemporaryAttitudeGroup('hostile_to_player', AGP_Default)`. Spawned-hostile wolves
   enter combat within ~1 s, so there is almost no "idle" window to observe.
+- **Pause reasons.** Script menus pause with `theGame.Pause("menus")` / `"MapMenuNotTraveling"`;
+  the Escape menu is paused by the engine under its class name `"CR4CommonIngameMenu"`
+  (found by probing `IsPausedForReason` with candidates; it has no script call), some other
+  screens under `"CR4<MenuName>"`. Focus loss pauses under `"Constrained"`; the engine
+  notifies only menus (`OnChangedConstrainedState`), and nothing in script ticks while
+  paused, so it can only be avoided natively (window subclass, `FocusKeeper.cpp`).
 
 ## Process
 

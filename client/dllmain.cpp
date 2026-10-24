@@ -1,3 +1,4 @@
+#include "FocusKeeper.h"
 #include "HostRelay.h"
 #include "NativeBridge.h"
 #include "pch.h"
@@ -76,6 +77,8 @@ struct RemotePlayerChunks
 };
 
 static std::mutex remoteMu;
+static std::atomic<ULONGLONG> g_lastOtherPlayerTick{0}; // last packet from another player (FocusKeeper)
+static bool g_inLobby = false; // joined someone else's lobby (not config.xml's server)
 static std::unordered_map<int, RemotePlayerChunks> remotePlayers;
 
 static fs::path getExecutablePath()
@@ -775,6 +778,9 @@ static void HandleServerPacket(const std::string &msg)
 	if (playerUsername.empty())
 		return;
 
+	if (playerUsername != username)
+		g_lastOtherPlayerTick.store(GetTickCount64());
+
 	if (playerUsername == username)
 	{
 		g_localPlayerId.store(playerId);
@@ -1069,6 +1075,16 @@ static bool ParsePort(const std::string &s, unsigned short &out)
 	return true;
 }
 
+
+// Co-op rules (no pause on focus loss) apply only in a lobby (hosted or joined, not
+// config.xml's community server) with another player heard in the last 10 s.
+static bool InLobbyWithOthers()
+{
+	if (!wo_host::IsRunning() && !g_inLobby)
+		return false;
+	const ULONGLONG last = g_lastOtherPlayerTick.load();
+	return last != 0 && GetTickCount64() - last < 10000ULL;
+}
 static unsigned short g_hostPort = 40000; // config.xml <HostPort>, default 40000
 
 // Answers WO_Lobby(command) from script. Replies start with "ok" or "error:".
@@ -1079,7 +1095,6 @@ static unsigned short g_hostPort = 40000; // config.xml <HostPort>, default 4000
 //   list                LAN lobbies: "name|ip|port|players;..."
 //   status              "host|<server>|<players>", "lobby|<server>|0" (joined one) or "client|<server>|0"
 static std::string g_lastList;
-static bool g_inLobby = false; // joined someone else's lobby (not config.xml's server)
 
 static std::string HandleLobbyCommand(const std::string &command)
 {
@@ -1258,6 +1273,7 @@ static void initScript()
 
 	wo_native::SetLobbyHandler(&HandleLobbyCommand);
 	wo_host::StartDiscovery();
+	wo_focus::Start(&InLobbyWithOthers);
 	connectServer();
 }
 

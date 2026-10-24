@@ -126,7 +126,9 @@ public function WO_DevLobby(args : array<string>)
 //   Host a lobby                 open a lobby in this game, then continue the last save
 //   Join <name> (<n> players)    join that lobby, then continue the last save
 //   Refresh                      rebuild the menu with a fresh list
-// "Continue" also opens a lobby, unless we have just joined someone else's.
+// Continue stays single player. In game, the Escape menu offers "Open lobby" (or
+// "Close lobby" / "Leave lobby"): a lobby changes gameplay (menus and alt-tab no longer
+// pause while others are online), so it is opt-in.
 
 function WO_LobbyMaxListed() : int
 {
@@ -251,7 +253,18 @@ function PopulateMenuData() : CScriptedFlashArray
 	var i : int;
 
 	arr = wrappedMethod();
-	if(!parentMenu.isMainMenu || !hasSaveDataToLoad()) return arr;
+	if(!parentMenu.isMainMenu)
+	{
+		// In game: "Open lobby" right after Resume (the first entry).
+		withLobby = m_flashValueStorage.CreateTempFlashArray();
+		for(i = 0; i < arr.GetLength(); i += 1)
+		{
+			withLobby.PushBackFlashObject(arr.GetElementFlashObject(i));
+			if(i == 0) withLobby.PushBackFlashObject(WO_LobbyIngameItem());
+		}
+		return withLobby;
+	}
+	if(!hasSaveDataToLoad()) return arr;
 
 	// Insert "Lobby" right after "Continue" (the first entry).
 	withLobby = m_flashValueStorage.CreateTempFlashArray();
@@ -270,6 +283,20 @@ function OnItemActivated(actionType : int, menuTag : int)
 	var joinIndex : int;
 	var status : string;
 
+	if(!ignoreInput && !isMainMenu)
+	{
+		if(menuTag == NameToFlashUInt('WO_LobbyOpen'))
+		{
+			status = WO_LobbyCmd("host");
+			if(StrBeginsWith(status, "ok")) WO_LobbyNotify("Lobby open: friends on your network see it under Lobby in their main menu.");
+			else WO_LobbyNotify("Could not open a lobby: " + status);
+		}
+		else if(menuTag == NameToFlashUInt('WO_LobbyClose') || menuTag == NameToFlashUInt('WO_LobbyLeave'))
+		{
+			WO_LobbyCmd("leave");
+			WO_LobbyNotify("You left the lobby.");
+		}
+	}
 	if(!ignoreInput && isMainMenu)
 	{
 		if(menuTag == NameToFlashUInt('WO_LobbyRefresh'))
@@ -291,13 +318,47 @@ function OnItemActivated(actionType : int, menuTag : int)
 		{
 			WO_LobbyCmd("host");
 		}
-		else if(menuTag == NameToFlashUInt('Continue'))
-		{
-			// Continue opens a lobby, unless we just joined someone else's.
-			status = WO_LobbyCmd("status");
-			if(!StrBeginsWith(status, "lobby")) WO_LobbyCmd("host");
-		}
 	}
 	wrappedMethod(actionType, menuTag);
 	return true;
+}
+
+// In-game (Escape) menu entry: Open lobby / Close lobby / Leave lobby.
+@addMethod(IngameMenuStructureCreator)
+function WO_LobbyIngameItem() : CScriptedFlashObject
+{
+	var status : string;
+
+	status = WO_LobbyCmd("status");
+	if(StrBeginsWith(status, "host"))
+	{
+		return WO_LobbyEntry("wo_lobby_close", "Close lobby",
+			"Close your lobby. Everyone in it drops out, and your game goes back to single player behaviour.",
+			NameToFlashUInt('WO_LobbyClose'), IGMActionType_Close);
+	}
+	if(StrBeginsWith(status, "lobby"))
+	{
+		return WO_LobbyEntry("wo_lobby_leave", "Leave lobby",
+			"Leave this lobby and keep playing on your own.",
+			NameToFlashUInt('WO_LobbyLeave'), IGMActionType_Close);
+	}
+	return WO_LobbyEntry("wo_lobby_open", "Open lobby",
+		"Let friends join your game. Friends on your network find it under Lobby in their main menu; others join with your IP address. While others are in it, menus and alt-tab no longer pause the game.",
+		NameToFlashUInt('WO_LobbyOpen'), IGMActionType_Close);
+}
+
+// Co-op gameplay rules (menus and alt-tab do not pause, downed instead of dead) apply only
+// in a lobby (hosted or joined, not the community server) with at least one other player.
+function WO_InLobbyWithOthers() : bool
+{
+	var client : r_MultiplayerClient;
+	var others : array<r_RemotePlayer>;
+	var status : string;
+
+	client = theGame.r_getMultiplayerClient();
+	if(!client) return false;
+	others = client.getGlobalPlayers();
+	if(others.Size() == 0) return false;
+	status = WO_Lobby("status");
+	return StrBeginsWith(status, "host") || StrBeginsWith(status, "lobby");
 }

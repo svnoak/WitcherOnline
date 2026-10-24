@@ -141,8 +141,8 @@ public function WO_RunDevCmd(cmd : string)
 	}
 	else if(verb == "spawn")
 	{
-		// spawn|<template>|<count=1>|<distance=4>
-		WO_DevSpawn(WO_DevArgStr(args, 0, "wolf"), WO_DevArgInt(args, 1, 1), WO_DevArgFloat(args, 2, 4.0));
+		// spawn|<template>|<count=1>|<distance=4>|[immortal]
+		WO_DevSpawn(WO_DevArgStr(args, 0, "wolf"), WO_DevArgInt(args, 1, 1), WO_DevArgFloat(args, 2, 4.0), WO_DevArgStr(args, 3, "") == "immortal");
 	}
 	else if(verb == "nudgetest")
 	{
@@ -234,7 +234,7 @@ public function WO_RunDevCmd(cmd : string)
 // <count> copies ~<distance> m in front of the camera, snapped to the ground,
 // and force them hostile to the player.
 @addMethod(r_MultiplayerClient)
-public function WO_DevSpawn(templateName : string, count : int, distance : float)
+public function WO_DevSpawn(templateName : string, count : int, distance : float, optional immortal : bool)
 {
 	var template : CEntityTemplate;
 	var ent : CEntity;
@@ -303,10 +303,18 @@ public function WO_DevSpawn(templateName : string, count : int, distance : float
 		if(actor)
 		{
 			actor.SetTemporaryAttitudeGroup('hostile_to_player', AGP_Default);
+			// Test dummy: keeps attacking but cannot die (live-menu and downed tests).
+			if(immortal) actor.SetImmortalityMode(AIM_Immortal, AIC_Default);
 			spawned += 1;
 		}
 	}
 
-	WO_Dbg("DevSpawn: '" + templateName + "' x" + count + " at " + FloatToStringPrec(distance, 0) + "m -> " + spawned + " actors (" + resourcePath + ")");
+	WO_Dbg("DevSpawn: '" + templateName + "' x" + count + " at " + FloatToStringPrec(distance, 0) + "m -> " + spawned + " actors (" + resourcePath + ")" + WO_DevImmortalTag(immortal));
 	theGame.GetGuiManager().ShowNotification("[bot] spawned " + spawned + " x " + templateName);
+}
+
+function WO_DevImmortalTag(immortal : bool) : string
+{
+	if(immortal) return " immortal";
+	return "";
 }
