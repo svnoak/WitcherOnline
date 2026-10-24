@@ -12,7 +12,7 @@ This fork narrows that gap in increments.
 | 1 | Party **kill sync** | ✅ working | A party member's monster kill kills the matching monster in your world. |
 | 2 | Party **damage mirroring** | ✅ working | Hits mirror onto matching enemies → shared effective HP. Staggers stay local. |
 | 2.5 | **Hostility-based targeting** | ✅ working | Sync to anything hostile that isn't immortal/invulnerable/unconscious/fist-fight. Bandits included; brawls & quest NPCs spared. |
-| 3 | **Monster position/health mirroring** | 🔶 prototype | Same monsters in the same place, so bombs / Northern Wind / oils can be planned around. Position-nudge prototype in `monsterSync.ws` (authority = smallest username, 35 % lerp per tick, UPDATE4 fields 27+). Not yet verified in-engine; see the rung-3 checklist in TESTING.md. |
+| 3 | **Monster position alignment** | ✅ working (scoped down) | Same packs in the same place *before* a fight, so bombs / Northern Wind / oils can be planned around. `monsterSync.ws`: authority = smallest username, report on UPDATE4 fields 29+, idle copies drift toward the authority's positions; engaged copies are left alone (verified 2026-10-23: nudging an engaged monster looks like lag). HP stays with rung 2. |
 | 4 | **Host-authoritative encounters** | 🔶 prototype | One client owns an encounter's monster AI; others render puppets. Movement puppeting verified 2026-10-24 on branch `rung4-monster-authority` (`monsterPuppet.ws`): the non-authority's copy is forced out of combat and follows an invisible goal at the authority's reported position with engine-driven pathing and animation. Not yet: puppet attacks / attack anims (needs a wire state field), shared aggro. |
 | 5 | **Full AI puppeting** | ⬜ hard | Guests get a cleared map + the host's live NPCs/monsters projected. Months, not evenings. The four hard problems below. |
 
@@ -30,23 +30,59 @@ This fork narrows that gap in increments.
 - **Safety**: party-only, same-area-only, toggle-gated (`MPGhosts_KillSync`); kill path never ignores immortality; damage path uses a non-forced `W3DamageAction`; protected actors (immortal/invulnerable/unconscious/fist-fight) are skipped.
 - **Files**: `scripts/local/killSync.ws` (feature), `scripts/local/client.ws` (UPDATE4 send/receive), `scripts/local/areaCompat.ws` (area helpers).
 
-## Toward rung 3 (planned)
+## Rungs 3–4 as built (2026-10-23/24)
 
-The jump from "mirror events" to "mirror entities" needs:
+What the original plan asked for, and what we actually did:
 
-1. **Stable cross-world identity** — today we match by proximity+name each event. Position sync needs a persistent handle: assign each synced monster a stable id derived from spawn position + type, shared once and reused.
-2. **An authority rule** — for a shared monster, one client's copy is the source of truth for position/HP; the other interpolates. Simplest: whoever is closer / first-engaged owns it; renegotiate on disconnect.
-3. **Position channel** — a higher-rate stream (like the 20 ms movement channel) carrying {monsterId, pos, hp} for engaged monsters only (cap the count).
-4. **Local AI suppression on the non-owner** — freeze/cull the non-authoritative copy's navigation so it doesn't fight its mirrored position. This is the edge of rung 4.
+1. **Stable cross-world identity** → not needed yet. Proximity + display-name matching,
+   made *sticky* (a copy stays bound to its report while plausible), is enough for packs
+   of identical monsters. A real id becomes necessary when two different monster types
+   stand within 25 m of each other and swap; revisit then.
+2. **Authority rule** → the lexicographically-smallest username in the party. Decided per
+   packet from party membership, so joins/leaves renegotiate for free. No "closest player
+   owns it" logic; one authority for the whole party is simpler and sufficient.
+3. **Position channel** → no new channel. Up to 6 hostiles within 40 m ride on the existing
+   50 ms UPDATE4 (variable-length tail). The ASI's duplicate filter keeps idle packets cheap.
+4. **Local AI suppression** → this is where the real decision happened:
+   - **Position-nudge** (teleport-lerp the copy) was measured with the test bot: the AI
+     drives the animation while the nudge drives the position, so an engaged wolf runs
+     forward while sliding sideways. Unacceptable even at 20 Hz with capped steps.
+     Kept only for **idle** copies (rung 3 as shipped).
+   - **Puppeting** (rung 4): suppress the copy's AI and let the engine move it. Script
+     movement actions are rejected on NPCs and a bare forced follow tree is ignored; the
+     recipe that works is a `CAIFollowAction` inside `CAICombatModeActionDecorator`
+     forced at `BTAP_AboveCombat`, chasing an invisible tagged goal entity. Verified: the
+     puppet leaves combat, holds the authority's offset, follows, and resumes its own AI
+     within 2 s of the report stopping.
 
-**Decided 2026-10-23 (position-nudge vs. full-authority), measured with the test bot:**
-position-nudge works only for monsters that are **not engaged**. For an engaged monster the
-AI drives the animation while the nudge drives the position, so the wolf runs forward
-while sliding sideways — unacceptable even with 20 Hz interpolation and capped steps.
-Therefore rung 3 = **out-of-combat pack alignment** (`monsterSync.ws` skips in-combat
-copies), and engaged monsters move to rung 4: the non-authority's copy stops running its
-own AI and is driven by real movement actions toward the authority's reported position,
-so animation and direction agree. Prototype branch: `rung4-monster-authority`.
+## Next steps (rung 4 → 5), in order
+
+1. **Puppet attacks / animation state.** Add a coarse per-monster state to the report
+   (idle / moving / attacking, plus heading) so the non-authority can trigger an attack
+   animation and face the right way. Wire change: +2 fields per monster at 30+.
+2. **Config entry for puppeting** (`MPGhosts_MonsterPuppet` + w3strings) instead of the
+   runtime-only dev toggle; default off until the two-machine test passes.
+3. **Two-machine test** with a friend on `rung4-monster-authority`: latency, authority
+   hand-over when the authority leaves, and what a puppet looks like for the *authority*
+   (their wolves fight them; the friend's copies follow).
+4. **Shared aggro / AI targeting ghosts** (hard problem #4): the authority's monsters only
+   ever fight the authority. For the friend to be attackable, the authority's game must
+   treat the friend's `MPEntity` ghost as a threat. Likely a temporary attitude group on
+   the ghost plus a hit relay from the authority to the friend.
+5. **Release hygiene:** `WO_DevCommandsEnabled()` → false, strip per-event `WO_Dbg`,
+   decide whether the bot stays in the repo.
+6. **Selective spawn suppression** (hard problem #1) only once 1–4 hold up with a friend.
+
+### Smaller TODOs
+
+- Kill/damage seq baseline swallows a sender's first non-zero event; bots should idle at
+  0 (dev channel already does). Consider aligning kill/dmg with the dev-channel rule.
+- `check-build.cmd` prints `'M' is not recognized` in the C++ step and still reports PASS;
+  find the unescaped character.
+- The `HandleRemoteDamage`/`FindSyncTarget` traces fire on every packet, not per event.
+- `start-testbot.cmd` still runs the bot in the foreground; the headless launch is
+  `java -cp server\tools WOTestBot 127.0.0.1 40000 AAABot < NUL > bot.log`.
+- Loot/XP for mirrored kills (see Open questions).
 
 ## Open questions
 

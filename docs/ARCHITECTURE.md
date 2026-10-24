@@ -25,7 +25,16 @@ Three cooperating pieces, one per process.
 **WitcherScript** (`witcher/mods/modWitcherOnline/content/scripts/`)
 The game logic: gathers local player + sync state, calls the native imports to
 send/receive, applies remote state (ghosts, kills, damage). Runs only in-engine;
-recompiled by the game at launch when mod files change.
+recompiled by the game at launch when mod files change. Fork files under `local/`:
+
+| File | Role |
+| --- | --- |
+| `client.ws` | upstream core + UPDATE4 gather/apply hooks for everything below |
+| `killSync.ws` | rungs 1–2.5: kill + damage mirroring, shared matcher `WO_FindSyncTarget`, `WO_Dbg` |
+| `monsterSync.ws` | rung 3: authority election, monster position report, target recording, idle drift tick |
+| `devCmd.ws` | test tooling: bot→game command channel (`spawn`, `dbg`, `nudgetest`, …) |
+| `monsterPuppet.ws` | rung 4 (branch `rung4-monster-authority`): forced follow-tree puppeting of matched copies |
+| `areaCompat.ws` | Remastered area-name ↔ enum helpers |
 
 **Native imports** — the bridge
 `WitcherNativeBridge.asi` (upstream, rebuilt for Remastered) hooks the script VM
@@ -37,19 +46,23 @@ Remastered detail: `WNB_String` carries **UTF-8 bytes**, not `wchar_t` (4.04).
 Owns the UDP socket and worker threads. `WO_Send` queues an outbound payload;
 a sender thread parses it (`ProcessOutbound`) and emits protocol packets. A receiver
 thread parses inbound packets into an inbound queue that `WO_Poll`/`WO_Str` drain.
-Also hosts the `dbg` debug tag → `WitcherOnline.log`.
+It **drops an inbound UPDATE3/4 whose fields equal the previous one from that sender**
+(see LEARNINGS.md). Also hosts the `dbg` debug tag → `WitcherOnline.log`.
 
 **Server** (`server/`, builds `WitcherServer.jar`)
 Stateless relay + player registry. Receives tab-separated UDP packets, assigns
-player ids, broadcasts update packets to other players in the same area, handles
-bans/whitelist/username reservation. Knows nothing about kills or damage — it
-relays packet fields verbatim, which is why sync features need no server changes.
+player ids, broadcasts update packets to **all** connected players (including the
+sender — clients ignore their own echo), handles bans/whitelist/username
+reservation. Knows nothing about kills, damage or monsters — it relays packet
+fields verbatim, which is why sync features need no server changes.
 
 **Test bot** (`server/tools/WOTestBot.java`, dev-only)
 A headless fake player: follows a real player's broadcasts, joins their party,
-and can emit kill/damage/assist events, report a fake monster position (`spawnmon`,
-rung 3) and log all traffic. The integration harness
-for solo testing. See [TESTING.md](TESTING.md).
+emits kill/damage/assist events, reports a fake monster position (`spawnmon`) so it
+can act as the rung-3/4 authority, and sends **dev commands** that the game
+executes (`spawn wolf 2 8`, `cmd puppet 1`, …). Driven by lines written to
+`server/tools/botcmd.txt`. The integration harness for solo testing. See
+[TESTING.md](TESTING.md).
 
 ## Data flow for a synced hit (rung 2)
 
@@ -58,6 +71,54 @@ for solo testing. See [TESTING.md](TESTING.md).
 3. `WO_Send("wo4 …")` → client ASI → `UPDATE4` packet → server → broadcast.
 4. Peer's receiver queues it; `WO_Poll` → `WO_ApplyUpdate4` → `updatePlayerData4` → `WO_HandleRemoteDamage`.
 5. Gates (seq / toggle / party / area) → `WO_FindSyncTarget` (proximity) → `W3DamageAction` applied.
+
+## Data flow for monster positions (rung 3) and puppets (rung 4)
+
+```
+ authority's game (smallest username in party)         non-authority's game
+ ───────────────────────────────────────────            ─────────────────────────────────────────
+ every 50 ms (wo_get4):                                  on each UPDATE4 from the authority:
+   WO_GatherMonsterData: up to 6 hostiles  ──UPDATE4──►   WO_HandleRemoteMonsters(gp)
+   within 40 m → " count hint x y z …"      fields 29+     gates: authority / party / area / toggle
+                                                            WO_RecordMonsterTarget: sticky match →
+                                                            target {npc, pos, stamp}
+                                                         every 50 ms (wo_get4):
+                                                           WO_TickMonsterNudge:
+                                                             expired (2 s) → drop (+ puppet release)
+                                                             puppeting ON  → WO_PuppetDrive: teleport
+                                                                             the tagged goal entity;
+                                                                             forced follow tree moves the NPC
+                                                             in combat     → leave alone
+                                                             else          → drift 15 %/tick, ≤ 0.25 m, X/Y only
+```
+
+Authority is decided per packet from party membership, so it changes without any
+negotiation when someone joins or leaves. Puppeting (`monsterPuppet.ws`) suppresses the
+copy's own AI with `CAIFollowAction` inside `CAICombatModeActionDecorator` forced at
+`BTAP_AboveCombat`; the copy follows an invisible `fx_ent` entity tagged
+`WO_PuppetGoalN`. Damage/kill sync keep working on puppets, so HP stays shared.
+
+## Data flow for a dev command (test tooling)
+
+`botcmd.txt` line → bot send queue → next UPDATE4 (fields 27 seq / 28 `verb|arg|…`) →
+`updatePlayerData4` → `WO_HandleDevCmd(gp)` (baseline / seq / party / enabled gates) →
+`WO_RunDevCmd` dispatch → e.g. `WO_DevSpawn`. A real client always sends `0 none`.
+
+## Observability — the live log reader
+
+Every feature traces through `WO_Dbg(text)` → `WO_Send("dbg …")` → the client ASI
+appends it to `bin/WitcherOnline/WitcherOnline.log` (truncated at each game start).
+Prefixes: `MonSync`, `Puppet:`, `DevCmd`, `DevSpawn`, `HandleRemote*`, `ApplySynced*`.
+The intended loop during development is **one person plays, a second party (person or
+assistant) tails the logs and drives the bot**:
+
+```
+tail -F server.log bot.log "…/bin/WitcherOnline/WitcherOnline.log" \
+  | grep --line-buffered -E "Accepted username|dev cmd #|startup|DevCmd|DevSpawn|Puppet:|MonSync tick|new target|BLOCKED|error"
+```
+
+The player reports what the screen shows; the log says what the code did. When they
+disagree, that disagreement *is* the finding (see LEARNINGS.md).
 
 ## Install layout (per machine)
 

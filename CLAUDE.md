@@ -9,6 +9,15 @@
 - Do not commit unless the owner explicitly asks for a commit in that conversation.
 - Run `check-build.cmd` before committing (see `docs/TESTING.md`).
 
+## Where things are
+
+- `docs/ROADMAP.md` — the rung ladder, decisions, next steps and TODOs.
+- `docs/ARCHITECTURE.md` — processes, data flows, the live log reader.
+- `docs/PROTOCOL.md` — wire field tables; update in the same commit as any gather/apply change.
+- `docs/TESTING.md` — layers, bot commands, per-rung checklists.
+- `docs/LEARNINGS.md` — compiler, transport and NPC-AI gotchas that cost a relaunch. Read before writing script.
+- Branches: `remastered-port` (rungs 0–3 + tooling), `rung4-monster-authority` (puppeting, on top).
+
 ## Working conventions
 
 - WitcherScript compiles only in-engine at game launch. After editing anything under

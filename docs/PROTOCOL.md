@@ -62,19 +62,33 @@ fork additions. Sender side is `wo_get4`; both must stay in lockstep with this t
 
 Receiver rule for the monster block: only the **authority's** report is applied — the
 lexicographically-smallest username (`StrCmp`) among you + your party — and only by
-non-authorities, same party, same area. Each entry nudges the nearest unclaimed hostile
-within 25 m by 35 % of the gap (deadzone 1 m, ignored above 30 m). See `monsterSync.ws`.
+non-authorities, same party, same area. Each entry is matched to the nearest unclaimed
+hostile within 25 m (sticky: a copy already bound to a report is preferred) and recorded
+as a target that expires after 2 s without refresh. What then happens to the target is
+decided on the receiver's own 50 ms tick, not per packet: puppeting on → forced follow
+tree (`monsterPuppet.ws`); in combat → untouched; otherwise drift 15 % of the gap per
+tick, capped at 0.25 m, X/Y only, deadzone 0.75 m, ignored above 30 m. See
+`monsterSync.ws`.
 
-Receiver rule for seq fields: first value seen from a player is taken as a **baseline**
-(not applied — avoids replaying pre-join events); only strictly-increasing values after
-that are applied once each.
+Receiver rule for seq fields (kill, dmg, dev): the first packet seen from a player sets
+the **baseline** (not applied — avoids replaying pre-join events); only strictly
+increasing values after that are applied once each. The dev channel baselines on the
+first packet even when the seq is 0, so a sender that idles at 0 gets its first real
+command applied; kill/dmg still baseline on the first non-zero value.
+
+Both the client ASI's duplicate filter (identical UPDATE4 from the same sender is
+dropped before it reaches script) and the server's self-echo (your own UPDATE4 comes
+back with your own id) apply to every field here — see `LEARNINGS.md`.
 
 ## Debug channel
 
 `WO_Send("dbg <text>")` → the client ASI writes `<text>` to
 `bin/WitcherOnline/WitcherOnline.log` and does **not** transmit it. Script-side helper:
-`WO_Dbg(text)` in `killSync.ws`. Used for traces readable outside the game. Strip or
-gate these before release (they run per-event).
+`WO_Dbg(text)` in `killSync.ws`. Used for traces readable outside the game; the live
+reader workflow is described in `ARCHITECTURE.md` (Observability). Rate-limited traces
+(`MonSync` 1-in-20 after the first 5, `Puppet:` every 40 goal moves) are fine to keep;
+per-event ones (`HandleRemoteDamage`, `FindSyncTarget` dumps) must be stripped or gated
+before release.
 
 ## Adding a new synced field (checklist)
 

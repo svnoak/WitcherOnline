@@ -8,7 +8,7 @@ misalignment, and behavioral bugs — matched to the layers below.
 
 ## Layer 1 — build check (automated, fast)
 
-```
+```bat
 check-build.cmd
 ```
 
@@ -22,7 +22,7 @@ before every commit. Does **not** compile WitcherScript (see layer 3).
 likely to corrupt the wire silently: `escapeField`/`unescapeField` round-trip,
 `isInteger`, `isUpdateOpcode`, `normalizeIp`. Run by `check-build.cmd`, or alone:
 
-```
+```bat
 java -cp server\tests WOServerTest
 ```
 
@@ -31,9 +31,10 @@ Add a case here whenever you touch packet framing or validation.
 ## Layer 3 — script compilation (manual, in-engine)
 
 Launch the game. The engine recompiles `mods/modWitcherOnline` scripts and reports
-errors with file:line. This is the only check for WitcherScript syntax (reserved
-keywords like `map`/`hint`/`def`; a string literal may not end in a backslash) and
-against-vanilla type/signature drift. Keep
+errors with file:line. This is the only check for WitcherScript syntax and
+against-vanilla type/signature drift. The compiler rules that have bitten us (reserved
+words, struct-on-call-result, array ownership, no ternary, …) are collected in
+[LEARNINGS.md](LEARNINGS.md); scan new code against that list before launching. Keep
 `DBGConsoleOn=true` in `bin/config/base/general.ini` for console access.
 
 ## Layer 4 — integration via the test bot (semi-automated)
@@ -51,9 +52,30 @@ reports a fake monster at (followed player + offset, default +5 m on X) in every
 UPDATE4 until `stopmon`; `start-testbot.cmd` names the bot `AAABot` so it sorts
 before your username and becomes the position authority (your game is the nudger).
 
+The bot's assist mode defaults to **on** every time it starts — turn it off (`assist off`)
+before any position/puppet test or it kills the wolves in seconds.
+
 Read results from `bin/WitcherOnline/WitcherOnline.log` (the `WO_Dbg` trace) rather
 than in-game notifications — the notification queue lags badly under load and hid a
-real result for us. The log is instant and complete.
+real result for us. The log is instant and complete, and is truncated at each game start.
+
+### Live log reader (two-seat loop)
+
+The fastest loop we found: **one seat plays, the other seat tails the logs and drives
+the bot.** The second seat can be a person or an AI assistant with shell access. Start
+the server and the bot headless, then watch all three logs through one filter:
+
+```bat
+java -jar server\WitcherServer.jar > server.log
+java -cp server\tools WOTestBot 127.0.0.1 40000 AAABot < NUL > bot.log
+tail -F server.log bot.log "F:\…\The Witcher 3\bin\WitcherOnline\WitcherOnline.log" ^
+  | grep --line-buffered -E "Accepted username|dev cmd #|startup|DevCmd|DevSpawn|Puppet:|MonSync tick|new target|BLOCKED|error"
+```
+
+The second seat writes commands to `botcmd.txt`, reads what the code did, and asks the
+player what the screen showed. Keep "no match"/"SKIP" lines out of the filter once the
+plumbing works — they fire every few seconds. Everything that bit us doing this is in
+[LEARNINGS.md](LEARNINGS.md).
 
 ### Smoke checklist (run after any sync change)
 
@@ -69,12 +91,13 @@ real result for us. The log is instant and complete.
 The bot can issue **dev commands** to your game (`devCmd.ws`, UPDATE4 fields 27/28).
 Anything written to `botcmd.txt` as `cmd <verb> <args…>` reaches `WO_RunDevCmd` as
 `verb|arg|arg`; `spawn [template] [count] [dist]` is a shortcut for `cmd spawn …`.
-Verbs today: `spawn`, `dbg`, `nudgetest`, `killnearest`, `dmgnearest`. Adding a mechanism
+Verbs today: `spawn`, `dbg`, `nudgetest`, `killnearest`, `dmgnearest`, `puppet` (0/1),
+`puppetmode` (0–4; rung-4 branch). Adding a mechanism
 = one branch in `WO_RunDevCmd` (parameters via `WO_DevArg*` with defaults); the bot needs
 no change. The channel is gated by `WO_DevCommandsEnabled()` — **set it to false before
 release**. A typical driven session:
 
-```
+```text
 spawn wolf 2 4        # two hostile wolves 4 m in front of the player
 spawnmon wolf 5 0     # bot (authority) reports a wolf 5 m beside the player → nudges
 stopmon
@@ -87,19 +110,17 @@ Prerequisite: enable **Sync Party Monster Positions (experimental)** in Options 
 (`MPGhosts_MonsterSync`, default off). It stays off in `dx12user.settings` until you flip it.
 
 1. **Compile**: launch the game; `monsterSync.ws` must compile (new file, new exec commands).
-2. **Solo nudge, no bot**: stand near a hostile (wolves), console `testnudge 5 0`.
-   Log shows `MonSync 'none' -> 'Wolf' drift=… nudged to (…)`; repeat → drift shrinks ~35 % per call.
-   `testnudge 0 0` with the wolf within 1 m → `hold` (deadzone). Nothing hostile nearby → `no match`.
+2. **Solo, no bot**: near an **idle** hostile, console `testnudge 5 0` → log
+   `MonSync 'none' -> 'Wolf' drift=… new target`; over the next second it drifts toward the
+   point 5 m beside you (`MonSync tick: 1 copies drifting …`). Nothing hostile nearby → `no match`.
 3. **Authority**: with the bot in your party, console `monauth` → log says `authority='AAABot'`.
    Without the bot it says your own name (you would be authority → receiver skips, by design).
-4. **Bot-driven nudge**: `spawn wolf 2 4` then `spawnmon wolf 5 0` in `botcmd.txt`. The log
-   shows `MonSync 'wolf' -> 'Wolf' drift=… new target` / `target refreshed` on each bot report
-   and `MonSync tick: 1 copies sliding, … steps total` about once a second while the copy
-   moves. The matched wolf slides toward the point 5 m beside you. `stopmon` ends it.
-   Measured 2026-10-23: drift hovers at 1–2.5 m (the wolf's AI pulls it back toward the
-   player while the nudge pulls it out) at ~14 steps/s — that tug-of-war is the
-   position-nudge-vs-authority data point. Note the first dev command after the bot joins is
-   swallowed by the per-sender sequence baseline unless the sender idled at seq 0 first.
+4. **Bot-driven**: `spawn wolf 2 20` then `spawnmon wolf 5 0`. The log shows
+   `MonSync 'wolf' -> 'Wolf' … new target` / `target refreshed` per bot report. Spawned-hostile
+   wolves enter combat within a second, so expect only a few drift steps, then
+   `… in combat (left alone)`: the fight must feel entirely local. `stopmon` ends it.
+   (History: before the in-combat rule the drift hovered at 1–2.5 m in a visible tug-of-war
+   with the AI — the data point that moved engaged monsters to rung 4.)
 5. **Gates**: toggle off → no `MonSync` lines at all. `party` the bot to someone else →
    `SKIP not same party`. Expect `SKIP (I am authority …)` if the bot's name sorts after yours.
 6. **Safety**: fist fight / neutral NPCs are never moved (same eligibility rule as kill sync).

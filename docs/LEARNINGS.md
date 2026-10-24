@@ -1,0 +1,78 @@
+# Learnings — things that cost us a relaunch
+
+Each entry was paid for with at least one game restart or a wrong conclusion.
+Read before touching scripts, the wire, or NPC AI. Newest at the bottom of each list.
+
+## WitcherScript compiler (Remastered 5.01)
+
+- `map`, `hint`, `def` are reserved words. Rename variables/params.
+- A string literal cannot end in a backslash (`"…\"` escapes the quote → "New line in
+  constant"). For resource paths, put a placeholder in the middle and `StrReplace` it.
+- You cannot read a struct member off a call result: `npc.GetWorldPosition().X` fails
+  ("Parent scope does not come from variable"). Assign to a `Vector` first.
+- You cannot call `.Size()`/`.Clear()`/`.PushBack()` on a returned array, nor modify an
+  array that belongs to another object (`client.someArray.Clear()`): "Only arrays coming
+  from variables can be modified". Assign to a local, or add a method on the owner.
+- No ternary operator. No `<`/`>` on strings (use `StrCmp`). No string→`name`
+  conversion (`StringToName` does not exist) — `name`s must be literals, so dynamic
+  tags come from a fixed pool (`WO_PuppetGoal0..5`).
+- `bool + string` concatenation is not safe; convert explicitly (`WO_B()`).
+- `@addMethod` functions can call public members of the class; prefer the public
+  helpers (`getPlayerByServerId`, `getPartyMembers`) over private fields.
+- `CInputManager::IgnoreGameInput` became native (`import final function`); area API
+  is name-based (see `areaCompat.ws`).
+
+## Wire / transport
+
+- The client ASI **drops an inbound UPDATE3/UPDATE4 whose fields are byte-identical to
+  the previous one from that sender**. A real client's fields change constantly, but a
+  bot reporting a fixed offset from a standing player goes silent → the bot adds 1 cm
+  of alternating jitter. Any new "constant" field can trigger this.
+- The server **echoes your own UPDATE packets back to you**. Receivers must tolerate a
+  sender id that is not a remote player (`getPlayerByServerId` → NULL) and ignore it.
+- `WO_Str(-1)` = sender username, `WO_Str(-2)` = sender server id (handled natively
+  before the bounds check); positive indices beyond the field count return "".
+- Per-sender sequence fields: the receiver baselines on the **first packet seen**, so a
+  sender that idles at 0 and then sends 1 gets 1 applied. A sender whose first packet is
+  already non-zero has that value swallowed (intended for mid-session joins). Make bots
+  idle at 0 before issuing anything.
+- The script payload is whitespace-tokenised (`iss >> word`): double spaces are safe,
+  but a field can never contain a space and must not equal the markers `_s`, `_e`, `half`.
+- `getPlayerByServerId` uses `playersByServerId` (visible/area players); party members
+  live in `globalPlayersByServerId`. The sender `gp` resolved in `updatePlayerData4` is
+  the one to pass around.
+
+## Engine / NPC AI
+
+- `FindGameplayEntitiesInSphere` returns nothing without `FLAG_OnlyAliveActors`.
+- Wolves are `MC_Beast`: `IsMonster()` is **false**. Use attitude (`AIA_Hostile`) to
+  decide what to sync, not `IsMonster()`.
+- Teleporting an engaged NPC every tick fights its AI: the animation says "run
+  forward" while the position slides sideways. Looks like lag no matter how smooth the
+  interpolation. Only nudge copies that are **not in combat**.
+- Script-issued movement actions (`ActionMoveToAsync` etc.) are **rejected** on NPCs
+  that run a behaviour tree; vanilla uses them only on the player.
+- `ForceAIBehavior` returns a valid id for a bare `CAIFollowAction` at `BTAP_Emergency`
+  **and the wolf ignores it** (stays in combat). Pass no event-name argument (`-1`
+  otherwise). The recipe that works on arbitrary NPCs is vanilla's `shootTest`:
+  wrap the action in `CAICombatModeActionDecorator` and force at `BTAP_AboveCombat`.
+  Set `params` after `OnCreated()`, then `OnManualRuntimeCreation()`.
+- Forced trees target entities **by tag**. The mod's `fx_ent.w2ent` (DLC) loads fine
+  in Remastered and works as an invisible goal marker; `theGame.CreateEntity(…, tags)`
+  plus an explicit `AddTag` is what `r4Player` does.
+- `spawn('wolf')` from the console resolves to
+  `characters\npc_entities\monsters\wolf_lvl1.w2ent`; force hostility with
+  `SetTemporaryAttitudeGroup('hostile_to_player', AGP_Default)`. Spawned-hostile wolves
+  enter combat within ~1 s, so there is almost no "idle" window to observe.
+
+## Process
+
+- In-game notifications are a terrible debug channel (queued, lag under load, hid a
+  real result). `WO_Dbg` → `WitcherOnline.log`, and tail that.
+- One tool per claim: the log said "move REJECTED" while the eye said "wolf followed me
+  anyway" and both were true — the puppet had never left combat. Put the ambiguous
+  thing far away (15 m goal) so the screen and the log cannot disagree.
+- Make experimental knobs runtime-switchable through the dev channel (`puppetmode`)
+  before iterating; every script change is a full game relaunch.
+- Don't fire two dev commands within one packet interval without a queue — the second
+  overwrote the first before it was sent (fixed with the bot's send queue).
