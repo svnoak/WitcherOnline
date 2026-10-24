@@ -372,6 +372,16 @@ function WO_InLobbyWithOthers() : bool
 var woLobbyPartyNext : float;
 @addField(r_MultiplayerClient)
 var woLobbyPartyHost : string;       // host whose party we joined automatically
+@addField(r_MultiplayerClient)
+var woLobbyPartyWhy : string;        // last "cannot join yet" reason (logged once per change)
+
+@addMethod(r_MultiplayerClient)
+public function WO_LobbyPartyWait(why : string)
+{
+	if(why == woLobbyPartyWhy) return;
+	woLobbyPartyWhy = why;
+	WO_Dbg("Lobby: auto party waiting: " + why);
+}
 
 function WO_LobbyStatusHost(status : string) : string
 {
@@ -401,9 +411,18 @@ public function WO_TickLobbyParty()
 	if(StrBeginsWith(status, "lobby"))
 	{
 		host = WO_LobbyStatusHost(status);
-		if(host == "" || host == getUsername()) return;
+		if(host == "")
+		{
+			WO_LobbyPartyWait("host name unknown (no WOINFO answer yet)");
+			return;
+		}
+		if(host == getUsername()) return;
 		if(getInParty() && getJoinedParty() == host) return;
-		if(!mpghosts_getPlayer(host)) return;   // host not visible yet
+		if(!getGlobalPlayerByUsername(host))   // any region: the host may be elsewhere in the world
+		{
+			WO_LobbyPartyWait("host '" + host + "' not seen yet");
+			return;
+		}
 		joinParty(host);
 		woLobbyPartyHost = host;
 		WO_Dbg("Lobby: joined " + host + "'s party automatically");

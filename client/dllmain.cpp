@@ -1173,6 +1173,7 @@ static std::string HandleLobbyCommand(const std::string &command)
 	if (verb == "join" || verb == "joinlan")
 	{
 		std::string targetIp;
+		std::string lanHost;
 		std::string targetPort = std::to_string(g_hostPort);
 		if (verb == "joinlan")
 		{
@@ -1224,6 +1225,13 @@ static std::string HandleLobbyCommand(const std::string &command)
 			}
 			targetIp = f[1];
 			targetPort = f[2];
+			// The lobby name is "<host>'s lobby": the host is known before WOINFO answers.
+			lanHost = f[0];
+			const std::string suffix = "'s lobby";
+			if (lanHost.size() > suffix.size() && lanHost.compare(lanHost.size() - suffix.size(), suffix.size(), suffix) == 0)
+				lanHost.resize(lanHost.size() - suffix.size());
+			else
+				lanHost.clear();
 		}
 		else
 		{
@@ -1239,6 +1247,11 @@ static std::string HandleLobbyCommand(const std::string &command)
 		if (!err.empty())
 			return "error: " + err;
 		g_inLobby = true;
+		if (!lanHost.empty())
+		{
+			std::lock_guard<std::mutex> hostLock(g_lobbyHostMu);
+			g_lobbyHost = lanHost;
+		}
 		SendUdpPacket("WOINFO", "woinfo");   // who hosts this lobby (auto party)
 		return "ok joined " + targetIp + ":" + targetPort;
 	}
