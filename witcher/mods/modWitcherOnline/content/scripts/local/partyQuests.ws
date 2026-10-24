@@ -23,8 +23,50 @@ function WO_QlEnc(s : string) : string
 	s = StrReplaceAll(s, "|", "/");
 	s = StrReplaceAll(s, ";", ",");
 	s = StrReplaceAll(s, "^", "'");
+	s = StrReplaceAll(s, "#", "+");
+	s = StrReplaceAll(s, "@", "a");
 	s = StrReplaceAll(s, " ", "~");
 	return s;
+}
+
+// A quest's non-inactive objectives as "status@title#status@title" ("-" if none),
+// in journal order, at most 8. Status: the EJournalStatus value (1 active,
+// 2 success, 3 failed). Counted objectives carry " n/m" in the title.
+function WO_QlObjectives(jm : CWitcherJournalManager, tq : CJournalQuest) : string
+{
+	var phase : CJournalQuestPhase;
+	var obj : CJournalQuestObjective;
+	var enc : string;
+	var title : string;
+	var st : int;
+	var n : int;
+	var i : int;
+	var j : int;
+
+	enc = "";
+	n = 0;
+	for(i = 0; i < tq.GetNumChildren() && n < 8; i += 1)
+	{
+		phase = (CJournalQuestPhase)tq.GetChild(i);
+		if(!phase) continue;
+		for(j = 0; j < phase.GetNumChildren() && n < 8; j += 1)
+		{
+			obj = (CJournalQuestObjective)phase.GetChild(j);
+			if(!obj) continue;
+			st = jm.GetEntryStatus(obj);
+			if(st == 0) continue;
+			title = GetLocStringById(obj.GetTitleStringId());
+			if(obj.GetCount() > 0)
+			{
+				title += " " + jm.GetQuestObjectiveCount(obj.guid) + "/" + obj.GetCount();
+			}
+			if(enc != "") enc += "#";
+			enc += "" + st + "@" + WO_QlEnc(title);
+			n += 1;
+		}
+	}
+	if(enc == "") return "-";
+	return enc;
 }
 
 function WO_QlDec(s : string) : string
@@ -123,7 +165,7 @@ public function WO_TickPartyQuestList()
 		if(!tq) continue;
 		if(jm.GetEntryStatus(tq) != JS_Active) continue;
 		qType = tq.GetType();
-		items.PushBack(WO_QlEnc(tq.baseName) + "^" + WO_QlEnc(GetLocStringById(tq.GetTitleStringId())) + "^" + qType);
+		items.PushBack(WO_QlEnc(tq.baseName) + "^" + WO_QlEnc(GetLocStringById(tq.GetTitleStringId())) + "^" + qType + "^" + WO_QlObjectives(jm, tq));
 	}
 
 	sig = "";
@@ -142,12 +184,12 @@ public function WO_TickPartyQuestList()
 	woQlLastSentAt = now;
 	woQlVer += 1;
 
-	parts = (items.Size() + 5) / 6;
+	parts = (items.Size() + 2) / 3;   // 3 quests per chunk: objectives make entries long
 	if(parts < 1) parts = 1;
 	for(p = 0; p < parts; p += 1)
 	{
 		body = "";
-		for(i = p * 6; i < items.Size() && i < (p + 1) * 6; i += 1)
+		for(i = p * 3; i < items.Size() && i < (p + 1) * 3; i += 1)
 		{
 			if(body != "") body += ";";
 			body += items[i];
@@ -171,6 +213,8 @@ var woQlKeys : array<string>;
 var woQlTitles : array<string>;
 @addField(r_RemotePlayer)
 var woQlTypes : array<int>;
+@addField(r_RemotePlayer)
+var woQlObjs : array<string>;
 
 // Store one chunk; returns true once every chunk of this version is present.
 @addMethod(r_RemotePlayer)
@@ -206,10 +250,13 @@ public function WO_QlParse()
 	var title : string;
 	var typeStr : string;
 	var tail : string;
+	var objs : string;
+	var typeHead : string;
 
 	woQlKeys.Clear();
 	woQlTitles.Clear();
 	woQlTypes.Clear();
+	woQlObjs.Clear();
 
 	for(p = 0; p < woQlParts.Size(); p += 1)
 	{
@@ -224,9 +271,12 @@ public function WO_QlParse()
 			}
 			if(!StrSplitFirst(item, "^", key, tail)) continue;
 			if(!StrSplitFirst(tail, "^", title, typeStr)) continue;
+			objs = "-";
+			if(StrSplitFirst(typeStr, "^", typeHead, objs)) typeStr = typeHead;
 			woQlKeys.PushBack(WO_QlDec(key));
 			woQlTitles.PushBack(WO_QlDec(title));
 			woQlTypes.PushBack(StringToInt(typeStr, 2));
+			woQlObjs.PushBack(objs);
 		}
 	}
 }
@@ -247,6 +297,12 @@ public function WO_QlKey(i : int) : string
 public function WO_QlTitle(i : int) : string
 {
 	return woQlTitles[i];
+}
+
+@addMethod(r_RemotePlayer)
+public function WO_QlObjs(i : int) : string
+{
+	return woQlObjs[i];
 }
 
 // Dispatched by eventChannel.ws for type "qlist".
@@ -308,6 +364,8 @@ var woPqObjective : array<string>;
 var woPqShared : array<bool>;
 @addField(r_MultiplayerClient)
 var woPqMember : array<int>;
+@addField(r_MultiplayerClient)
+var woPqObjs : array<string>;
 
 // Shared quests (we have it too) are merged by key; the rest stay per member.
 @addMethod(r_MultiplayerClient)
@@ -330,6 +388,7 @@ public function WO_BuildPartyQuestRows()
 	woPqObjective.Clear();
 	woPqShared.Clear();
 	woPqMember.Clear();
+	woPqObjs.Clear();
 
 	jm = theGame.GetJournalManager();
 	members = getPartyMembers();
@@ -372,6 +431,7 @@ public function WO_BuildPartyQuestRows()
 			woPqObjective.PushBack(objective);
 			woPqShared.PushBack(haveIt);
 			woPqMember.PushBack(m);
+			woPqObjs.PushBack(members[m].WO_QlObjs(q));
 		}
 	}
 }
@@ -410,6 +470,12 @@ public function WO_PqObjectiveAt(i : int) : string
 public function WO_PqSharedAt(i : int) : bool
 {
 	return woPqShared[i];
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_PqObjsAt(i : int) : string
+{
+	return woPqObjs[i];
 }
 
 @addMethod(r_MultiplayerClient)
@@ -500,7 +566,15 @@ function WO_ShowPartyQuestDetails(idx : int)
 	var client : r_MultiplayerClient;
 	var text : string;
 	var owner : string;
-	var empty : CScriptedFlashArray;
+	var list : CScriptedFlashArray;
+	var objFlash : CScriptedFlashObject;
+	var mine : CJournalBase;
+	var rest : string;
+	var item : string;
+	var stStr : string;
+	var objTitle : string;
+	var order : int;
+	var isTracked : bool;
 
 	client = theGame.r_getMultiplayerClient();
 	if(!client || idx < 0 || idx >= client.WO_PqCount()) return;
@@ -522,8 +596,47 @@ function WO_ShowPartyQuestDetails(idx : int)
 	m_fxSetTitle.InvokeSelfOneArg(FlashArgString(client.WO_PqTitleAt(idx)));
 	m_fxSetText.InvokeSelfOneArg(FlashArgString(text));
 
-	empty = m_flashValueStorage.CreateTempFlashArray();
-	m_flashValueStorage.SetFlashArray(DATA_BINDING_NAME_SUBLIST, empty);
+	// Shared quest: our own objectives, through vanilla (clicking one highlights it).
+	if(client.WO_PqSharedAt(idx))
+	{
+		mine = m_journalManager.GetEntryByString(client.WO_PqKeyAt(idx));
+		if(mine)
+		{
+			UpdateObjectives(mine.GetUniqueScriptTag());
+			return;
+		}
+	}
+
+	// Partner-only quest: their objectives from the payload, read-only.
+	list = m_flashValueStorage.CreateTempFlashArray();
+	rest = client.WO_PqObjsAt(idx);
+	order = 0;
+	while(rest != "" && rest != "-")
+	{
+		if(!StrSplitFirst(rest, "#", item, rest))
+		{
+			item = rest;
+			rest = "";
+		}
+		if(!StrSplitFirst(item, "@", stStr, objTitle)) continue;
+		objTitle = WO_QlDec(objTitle);
+
+		objFlash = m_flashValueStorage.CreateTempFlashObject();
+		objFlash.SetMemberFlashUInt("tag", 0);
+		objFlash.SetMemberFlashBool("isNew", false);
+		isTracked = false;
+		if(objTitle == client.WO_PqObjectiveAt(idx)) isTracked = true;
+		objFlash.SetMemberFlashBool("tracked", isTracked);
+		objFlash.SetMemberFlashBool("isLegend", false);
+		objFlash.SetMemberFlashInt("status", StringToInt(stStr, 1));
+		objFlash.SetMemberFlashString("label", objTitle);
+		objFlash.SetMemberFlashInt("phaseIndex", 1);
+		objFlash.SetMemberFlashInt("objectiveIndex", order);
+		objFlash.SetMemberFlashBool("isMutuallyExclusive", false);
+		list.PushBackFlashObject(objFlash);
+		order += 1;
+	}
+	m_flashValueStorage.SetFlashArray(DATA_BINDING_NAME_SUBLIST, list);
 	m_flashValueStorage.SetFlashString(DATA_BINDING_NAME_SUBLIST + ".questname", client.WO_PqTitleAt(idx));
 }
 

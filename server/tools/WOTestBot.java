@@ -403,8 +403,8 @@ public class WOTestBot
                     qlistVer++;
                     queueEvent("qlist", qlistVer + "|0|1|"
                             + "Q001~Find~Yennefer^Lilac~and~Gooseberries^0;"
-                            + "bot_side_1^The~Bot's~Errand^2;"
-                            + "bot_contract_1^Contract:~Wolves~of~the~Bot^3");
+                            + "bot_side_1^The~Bot's~Errand^2^2@Find~the~bot's~sword#1@Return~the~sword~to~the~bot;"
+                            + "bot_contract_1^Contract:~Wolves~of~the~Bot^3^1@Kill~wolves~2/5");
                     break;
                 }
 

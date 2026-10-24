@@ -83,8 +83,9 @@ and apply the raw types from it to `thePlayer`, so our armour and the copy's att
 power decide the damage. Dropped while we roll or within 200 ms after a roll ends,
 or when no local copy is found.
 
-`qlist` payload: `ver|part|parts|key^title^type;…` (6 quests per chunk; text with space → `~`,
-`|` → `/`, `;` → `,`, `^` → `'`). Sent when the active quest list changes (checked every 5 s)
+`qlist` payload: `ver|part|parts|key^title^type^objectives;…` (3 quests per chunk; objectives =
+`status@title#status@title` or `-`, at most 8, status 1 active / 2 success / 3 failed; text with space → `~`,
+`|` → `/`, `;` → `,`, `^` → `'`, `#` → `+`, `@` → `a`). Sent when the active quest list changes (checked every 5 s)
 and every 60 s. The receiver shows it in the quest journal (`partyQuests.ws`).
 
 `quest` payload: `questKey|objectiveKey|questTitle|objectiveTitle|area|pinX|pinY|hasPin`,

@@ -266,7 +266,9 @@ a waypoint 20 m east; `questme Q001~Find~Yennefer …` gave `yes, active` (so
 Run 2026-10-24: steps 1–3 passed; the quests appeared and tracking worked. Not shown yet:
 objectives (the payload carries titles only). The menu honours `originalCat`: "Party quests"
 landed right below Completed, "AAABot's quests" below it; tracking your own Lilac and
-Gooseberries also highlights its Party quests entry.
+Gooseberries also highlights its Party quests entry. Objectives verified the same day: shared
+quests show your own steps (vanilla UpdateObjectives), partner-only quests show the sent steps
+with status and counts ("Kill wolves 2/5").
 
 ## What is deliberately NOT tested
 
