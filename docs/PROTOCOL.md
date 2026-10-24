@@ -132,6 +132,10 @@ and to `127.0.0.1`, port 40001. One tab-separated datagram, not part of the rela
 | 3 | relay UDP port | `40000` |
 | 4 | players in the lobby | `2` |
 
+A joining game also sends the single word `WOINFO` to the relay port; an in-game host answers
+`WOINFO<TAB><host username>` (used to join the host's party automatically). The Java server
+ignores it.
+
 The lobby's address is the datagram's source address. Listeners ignore other tags or
 versions and forget a lobby 4 s after its last beacon. The relay itself speaks exactly the
 server protocol above (same opcodes, framing and field escaping).

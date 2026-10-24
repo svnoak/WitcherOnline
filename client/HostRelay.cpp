@@ -43,6 +43,7 @@ namespace wo_host
 	static int g_nextId = 1;
 	static unsigned short g_port = 0;
 	static std::string g_lobbyName;
+	static std::string g_hostUsername; // answered to "WOINFO" so joiners can join the host's party
 	static std::atomic<bool> g_running{false};
 	static std::atomic<int> g_generation{0}; // bumps on every Start, retires old threads
 
@@ -116,6 +117,13 @@ namespace wo_host
 	// Caller holds g_mutex.
 	static void HandlePacket(const std::string &msg, const udp::endpoint &from)
 	{
+		// "WOINFO": a joining game asks who hosts this lobby (auto party).
+		if (msg == "WOINFO")
+		{
+			SendTo(from, std::string("WOINFO\t") + g_hostUsername);
+			return;
+		}
+
 		// header: OPCODE \t [id \t] username \t fields...
 		size_t p1 = msg.find('\t');
 		if (p1 == std::string::npos)
@@ -324,7 +332,7 @@ namespace wo_host
 		}
 	}
 
-	std::string Start(unsigned short port, const std::string &lobbyName)
+	std::string Start(unsigned short port, const std::string &lobbyName, const std::string &hostUsername)
 	{
 		std::lock_guard<std::mutex> lock(g_mutex);
 		if (g_running.load())
@@ -353,6 +361,7 @@ namespace wo_host
 		g_nextId = 1;
 		g_port = port;
 		g_lobbyName = lobbyName;
+		g_hostUsername = hostUsername;
 		g_running.store(true);
 		const int generation = ++g_generation;
 		std::thread(ReceiveLoop, generation).detach();

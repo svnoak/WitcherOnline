@@ -79,6 +79,8 @@ struct RemotePlayerChunks
 static std::mutex remoteMu;
 static std::atomic<ULONGLONG> g_lastOtherPlayerTick{0}; // last packet from another player (FocusKeeper)
 static bool g_inLobby = false; // joined someone else's lobby (not config.xml's server)
+static std::mutex g_lobbyHostMu;
+static std::string g_lobbyHost; // username of the lobby host we joined (from its WOINFO reply)
 static std::unordered_map<int, RemotePlayerChunks> remotePlayers;
 
 static fs::path getExecutablePath()
@@ -754,6 +756,14 @@ static void HandleServerPacket(const std::string &msg)
 		return;
 	}
 
+	if (parts[0] == "WOINFO")
+	{
+		std::lock_guard<std::mutex> lock(g_lobbyHostMu);
+		g_lobbyHost = parts.size() >= 2 ? parts[1] : std::string();
+		wo_native::DebugLog("lobby host is " + g_lobbyHost);
+		return;
+	}
+
 	if (parts[0] == "KICK")
 	{
 		wo_native::PushControl(wo_native::InboundOpcode::Kicked);
@@ -1007,6 +1017,16 @@ static std::string SwitchServer(const std::string &newIp, const std::string &new
 	wo_native::SetLocalId(0);
 	ip = newIp;
 	port = newPort;
+	{
+		std::lock_guard<std::mutex> hostLock(g_lobbyHostMu);
+		g_lobbyHost.clear();
+	}
+
+	if (newIp.empty())
+	{
+		wo_native::DebugLog("offline: not connected to any lobby");
+		return std::string();
+	}
 
 	try
 	{
@@ -1106,10 +1126,22 @@ static std::string HandleLobbyCommand(const std::string &command)
 	if (verb == "status")
 	{
 		if (wo_host::IsRunning())
-			return "host|" + ip + ":" + port + "|" + std::to_string(wo_host::PlayerCount());
+			return "host|" + ip + ":" + port + "|" + std::to_string(wo_host::PlayerCount()) + "|" + username;
 		if (g_inLobby)
-			return "lobby|" + ip + ":" + port + "|0";
-		return "client|" + ip + ":" + port + "|0";
+		{
+			std::string host;
+			{
+				std::lock_guard<std::mutex> hostLock(g_lobbyHostMu);
+				host = g_lobbyHost;
+			}
+			// Until the host answered, ask again (UDP may drop it).
+			if (host.empty())
+				SendUdpPacket("WOINFO", "woinfo");
+			return "lobby|" + ip + ":" + port + "|0|" + host;
+		}
+		if (ip.empty() || !wo_native::IsConnected())
+			return "offline||0|";
+		return "client|" + ip + ":" + port + "|0|";
 	}
 
 	if (verb == "list")
@@ -1125,7 +1157,7 @@ static std::string HandleLobbyCommand(const std::string &command)
 		unsigned short hostPort = g_hostPort;
 		if (args.size() > 1 && !ParsePort(args[1], hostPort))
 			return "error: bad port " + args[1];
-		std::string err = wo_host::Start(hostPort, username + "'s lobby");
+		std::string err = wo_host::Start(hostPort, username + "'s lobby", username);
 		if (!err.empty())
 			return "error: " + err;
 		err = SwitchServer("127.0.0.1", std::to_string(hostPort));
@@ -1207,6 +1239,7 @@ static std::string HandleLobbyCommand(const std::string &command)
 		if (!err.empty())
 			return "error: " + err;
 		g_inLobby = true;
+		SendUdpPacket("WOINFO", "woinfo");   // who hosts this lobby (auto party)
 		return "ok joined " + targetIp + ":" + targetPort;
 	}
 
@@ -1218,6 +1251,8 @@ static std::string HandleLobbyCommand(const std::string &command)
 		if (!err.empty())
 			return "error: " + err;
 		g_inLobby = false;
+		if (g_configIp.empty())
+			return "ok offline";
 		return "ok back on " + g_configIp + ":" + g_configPort;
 	}
 

@@ -105,7 +105,8 @@ What the original plan asked for, and what we actually did:
 
 - **Lobbies** (2026-10-24, `HostRelay.cpp` + `lobby.ws`): in-game host, LAN beacon, main
   menu "Lobby" list, Escape-menu "Open lobby". Next: a second PC on the LAN; a host should
-  see who is in the lobby; a way to type an IP for internet play (the menu has no
+  see who is in the lobby; auto-party verified only with two real games (not yet); a way to
+  type an IP for internet play (the menu has no
   text field: config.xml or console for now); port forwarding help or NAT traversal; the
   harmless `receive error … WSACancelBlockingCall` logged on every server switch.
 - After a **server restart** a running game keeps sending (server re-accepts it) but

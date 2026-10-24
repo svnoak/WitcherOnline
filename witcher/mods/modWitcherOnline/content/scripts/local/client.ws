@@ -6607,6 +6607,7 @@ statemachine class r_MultiplayerClient
         WO_TickMonsterNudge();
         WO_TickSharedAggro();   // sharedAggro.ws: runtime-toggled, no-op when off
         WO_TickDodgeWatch();    // hitRelay.ws: dodge grace window
+        WO_TickLobbyParty();    // lobby.ws: join the lobby host's party automatically
         WO_TickQuestShare();    // questShare.ws: tracked quest -> party (1 s check)
         WO_TickPartyQuestList(); // partyQuests.ws: active quest list -> party (5 s check)
         list += WO_GatherMonsterData();

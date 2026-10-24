@@ -144,6 +144,10 @@ ordinary client on `127.0.0.1`, so script code cannot tell a lobby from the serv
 - **LAN discovery**: a host broadcasts a beacon every second on UDP 40001 (see PROTOCOL.md);
   every game listens there (`SO_REUSEADDR`, so several games on one machine can) and keeps
   lobbies heard in the last 4 s.
+- **Lobbies only**: with an empty `<ServerIP>` in config.xml the game stays offline until it
+  opens or joins a lobby, and `leave` goes offline (the community/MMO server is optional).
+- **Automatic party**: a joining game sends `WOINFO` to the host relay, which answers
+  `WOINFO	<host username>`; `lobby.ws` then joins the host's party (and leaves it with the lobby).
 - **Script API**: one native, `WO_Lobby(command) : string` (`lobby.ws`): `host [port]`,
   `join <ip> [port]`, `joinlan <i>`, `leave` (back to config.xml's server), `list`, `status`.
   Port default: `<HostPort>` in config.xml, else 40000.

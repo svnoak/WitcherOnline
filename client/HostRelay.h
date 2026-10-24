@@ -13,7 +13,7 @@ namespace wo_host
 
 	// Start relaying on 0.0.0.0:port and announcing "<lobbyName>" on the LAN.
 	// Returns "" on success, otherwise a human-readable error.
-	std::string Start(unsigned short port, const std::string &lobbyName);
+	std::string Start(unsigned short port, const std::string &lobbyName, const std::string &hostUsername);
 	void Stop();
 	bool IsRunning();
 	unsigned short Port();

@@ -333,17 +333,17 @@ function WO_LobbyIngameItem() : CScriptedFlashObject
 	if(StrBeginsWith(status, "host"))
 	{
 		return WO_LobbyEntry("wo_lobby_close", "Close lobby",
-			"Close your lobby. Everyone in it drops out, and your game goes back to single player behaviour.",
+			"Close your lobby. Everyone in it drops out, and your game goes back to single player.",
 			NameToFlashUInt('WO_LobbyClose'), IGMActionType_Close);
 	}
 	if(StrBeginsWith(status, "lobby"))
 	{
 		return WO_LobbyEntry("wo_lobby_leave", "Leave lobby",
-			"Leave this lobby and keep playing on your own.",
+			"Leave this lobby and its party, and keep playing on your own (offline).",
 			NameToFlashUInt('WO_LobbyLeave'), IGMActionType_Close);
 	}
 	return WO_LobbyEntry("wo_lobby_open", "Open lobby",
-		"Let friends join your game. Friends on your network find it under Lobby in their main menu; others join with your IP address. While others are in it, menus and alt-tab no longer pause the game.",
+		"Let friends join your game. Friends on your network find it under Lobby in their main menu; others join with your IP address (console: wojoin <ip>). Joining players are put in your party. While others are in it, menus and alt-tab no longer pause the game.",
 		NameToFlashUInt('WO_LobbyOpen'), IGMActionType_Close);
 }
 
@@ -361,4 +361,60 @@ function WO_InLobbyWithOthers() : bool
 	if(others.Size() == 0) return false;
 	status = WO_Lobby("status");
 	return StrBeginsWith(status, "host") || StrBeginsWith(status, "lobby");
+}
+
+// --- automatic party ---------------------------------------------------------
+// Joining a lobby means playing together: join the host's party automatically (the
+// host's name comes from its WOINFO reply, see HostRelay.cpp), and leave that party
+// again when we leave the lobby. The host leads its own party, so it does nothing.
+
+@addField(r_MultiplayerClient)
+var woLobbyPartyNext : float;
+@addField(r_MultiplayerClient)
+var woLobbyPartyHost : string;       // host whose party we joined automatically
+
+function WO_LobbyStatusHost(status : string) : string
+{
+	var a : string;
+	var b : string;
+	var rest : string;
+
+	// "lobby|ip:port|players|host"
+	if(!StrSplitFirst(status, "|", a, rest)) return "";
+	if(!StrSplitFirst(rest, "|", a, rest)) return "";
+	if(!StrSplitFirst(rest, "|", a, b)) return "";
+	return b;
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_TickLobbyParty()
+{
+	var now : float;
+	var status : string;
+	var host : string;
+
+	now = theGame.GetEngineTimeAsSeconds();
+	if(now < woLobbyPartyNext) return;
+	woLobbyPartyNext = now + 2.0;
+
+	status = WO_Lobby("status");
+	if(StrBeginsWith(status, "lobby"))
+	{
+		host = WO_LobbyStatusHost(status);
+		if(host == "" || host == getUsername()) return;
+		if(getInParty() && getJoinedParty() == host) return;
+		if(!mpghosts_getPlayer(host)) return;   // host not visible yet
+		joinParty(host);
+		woLobbyPartyHost = host;
+		WO_Dbg("Lobby: joined " + host + "'s party automatically");
+		return;
+	}
+
+	// Left the lobby: leave the party we joined for it.
+	if(woLobbyPartyHost != "")
+	{
+		if(getInParty() && getJoinedParty() == woLobbyPartyHost) leaveParty();
+		WO_Dbg("Lobby: left " + woLobbyPartyHost + "'s party (left the lobby)");
+		woLobbyPartyHost = "";
+	}
 }
