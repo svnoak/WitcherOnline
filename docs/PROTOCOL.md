@@ -55,6 +55,15 @@ fork additions. Sender side is `wo_get4`; both must stay in lockstep with this t
 | **22** | str | **dmgHint** |
 | **23–25** | float | **dmgX, dmgY, dmgZ** |
 | **26** | float | **dmgAmount** (post-mitigation vitality+essence) |
+| **27** | int | **devSeq** (dev command channel, test tooling; real clients send 0) |
+| **28** | str | **devCmd** (`verb\|arg\|arg…`, "none"; applied once per seq increase, same party only, while `WO_DevCommandsEnabled()`) |
+| **29** | int | **monCount** (0–6; monster position block, rung 3; 0 when `MPGhosts_MonsterSync` is off) |
+| **30+4k … 33+4k** | str, float×3 | **monHint, monX, monY, monZ** for monster k (k < monCount). Variable length; always last. |
+
+Receiver rule for the monster block: only the **authority's** report is applied — the
+lexicographically-smallest username (`StrCmp`) among you + your party — and only by
+non-authorities, same party, same area. Each entry nudges the nearest unclaimed hostile
+within 25 m by 35 % of the gap (deadzone 1 m, ignored above 30 m). See `monsterSync.ws`.
 
 Receiver rule for seq fields: first value seen from a player is taken as a **baseline**
 (not applied — avoids replaying pre-join events); only strictly-increasing values after

@@ -47,7 +47,8 @@ relays packet fields verbatim, which is why sync features need no server changes
 
 **Test bot** (`server/tools/WOTestBot.java`, dev-only)
 A headless fake player: follows a real player's broadcasts, joins their party,
-and can emit kill/damage/assist events + log all traffic. The integration harness
+and can emit kill/damage/assist events, report a fake monster position (`spawnmon`,
+rung 3) and log all traffic. The integration harness
 for solo testing. See [TESTING.md](TESTING.md).
 
 ## Data flow for a synced hit (rung 2)

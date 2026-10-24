@@ -10,6 +10,9 @@
 *.userosscache
 *.sln.docstates
 
+# Mod dependencies
+/mods/
+
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs
 

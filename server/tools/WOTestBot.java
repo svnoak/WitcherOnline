@@ -51,6 +51,20 @@ public class WOTestBot
     private static volatile String killFields = "0\tnone\t0\t0\t0";
     private static volatile String dmgFields = "0\tnone\t0\t0\t0\t0";
 
+    // Dev command channel (devCmd.ws): seq + "verb|arg|arg". Applied once per seq
+    // increase by same-party receivers. "0 none" = nothing pending.
+    private static volatile int devSeq = 0;
+    private static volatile String devCmd = "none";
+    // Commands queue here and are drained one per UPDATE4 so rapid-fire input
+    // never overwrites an unsent command.
+    private static final java.util.concurrent.ConcurrentLinkedQueue<String> devQueue = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    // Monster-position block: "count (hint x y z)*". Default: none.
+    private static volatile String monsterFields = "0";
+    private static volatile double monOffX = 5.0, monOffY = 0.0;
+    private static volatile String monHint = "none";
+    private static volatile boolean reportMonster = false;
+
     private static final AtomicBoolean running = new AtomicBoolean(true);
     private static final AtomicLong packetsIn = new AtomicLong(0);
 
@@ -96,6 +110,24 @@ public class WOTestBot
         {
             handleCommand(in.nextLine(), socket);
         }
+
+        // stdin closed (headless launch): keep serving botcmd.txt until 'quit'.
+        while (running.get())
+        {
+            try { Thread.sleep(1000); } catch (InterruptedException e) { break; }
+        }
+    }
+
+    /** Queue a dev command for the game; the next UPDATE4 carries it with a new seq. */
+    private static void sendDevCmd(String cmd)
+    {
+        if (partyLeader == null)
+        {
+            log("dev cmd ignored: not in a party yet (no player followed)");
+            return;
+        }
+        devQueue.add(cmd.replace('\t', ' ').replace(' ', '_'));
+        log("dev cmd queued: " + cmd + " (" + devQueue.size() + " pending)");
     }
 
     /** Watches botcmd.txt next to the class file; executes and clears it. */
@@ -196,6 +228,45 @@ public class WOTestBot
                     break;
                 }
 
+                case "spawnmon":
+                {
+                    // Report a fake monster at (followed player + offset) so nudge
+                    // is observable solo. Usage: spawnmon [hint] [offX] [offY]
+                    monHint = parts.length > 1 ? parts[1] : "none";
+                    if (parts.length > 2) monOffX = Double.parseDouble(parts[2]);
+                    if (parts.length > 3) monOffY = Double.parseDouble(parts[3]);
+                    reportMonster = true;
+                    log("reporting monster '" + monHint + "' at player + (" + monOffX + "," + monOffY + ") — your nearest match will be nudged there");
+                    break;
+                }
+
+                case "stopmon":
+                    reportMonster = false;
+                    monsterFields = "0";
+                    log("stopped reporting monster");
+                    break;
+
+                case "spawn":
+                {
+                    // spawn [template=wolf] [count=1] [distance=4] -> dev cmd "spawn|t|n|d"
+                    String t = parts.length > 1 ? parts[1] : "wolf";
+                    String n = parts.length > 2 ? parts[2] : "1";
+                    String d = parts.length > 3 ? parts[3] : "4";
+                    sendDevCmd("spawn|" + t + "|" + n + "|" + d);
+                    break;
+                }
+
+                case "cmd":
+                {
+                    // cmd <verb> [args...] -> "verb|arg|arg" verbatim; the game's
+                    // WO_RunDevCmd dispatches it. Add verbs there, not here.
+                    if (parts.length < 2) { log("usage: cmd <verb> [args...]"); break; }
+                    StringBuilder sb = new StringBuilder(parts[1]);
+                    for (int i = 2; i < parts.length; i++) sb.append('|').append(parts[i]);
+                    sendDevCmd(sb.toString());
+                    break;
+                }
+
                 case "log":
                     verbose = parts.length > 1 && parts[1].equalsIgnoreCase("on");
                     log("full logging " + (verbose ? "ON" : "OFF"));
@@ -209,7 +280,8 @@ public class WOTestBot
                     break;
 
                 case "help":
-                    log("commands: follow <name> | party <name> | kill | dmg <amount> | killin <sec> | dmgin <sec> <amount> | assist on/off [amount] | log on/off | status | quit");
+                    log("commands: follow <name> | party <name> | kill | dmg <amount> | killin <sec> | dmgin <sec> <amount> | assist on/off [amount] | spawnmon [hint] [offX] [offY] | stopmon | spawn [template] [count] [dist] | cmd <verb> [args...] | log on/off | status | quit");
+                    log("dev verbs (devCmd.ws): spawn|template|count|dist, dbg|text, nudgetest|offX|offY, killnearest|hint, dmgnearest|amount|hint");
                     break;
 
                 default:
@@ -390,12 +462,36 @@ public class WOTestBot
                         // armorDye gloveDye pantDye bootDye health
                         // killSeq killHint killX killY killZ
                         // dmgSeq dmgHint dmgX dmgY dmgZ dmgAmount
+                        if (reportMonster)
+                        {
+                            // The client ASI drops an UPDATE4 whose fields equal the previous
+                            // one from the same sender, so a report at a fixed offset from a
+                            // standing player would never arrive. 1 cm of alternating jitter
+                            // keeps every packet distinct.
+                            double jitter = ((System.nanoTime() / 250_000_000L) & 1) == 0 ? 0.01 : -0.01;
+                            monsterFields = "1\t" + monHint + "\t" + (px + monOffX + jitter) + "\t" + (py + monOffY) + "\t" + pz;
+                        }
+                        else
+                            monsterFields = "0";
+
+                        // devSeq devCmd
+                        // monCount (hint x y z)*
+                        String next = devQueue.poll();
+                        if (next != null)
+                        {
+                            devCmd = next;
+                            devSeq++;
+                            log("dev cmd #" + devSeq + " sent: " + devCmd);
+                        }
+
                         update4 = "UPDATE4\t" + botName + "\t"
                                 + "true\t" + partyLeader + "\tnone\t0\t0\t0\t0\t"
                                 + "-1\t0\tnone\tfalse\t"
                                 + "0\t0\t0\t0\t100\t"
                                 + killFields + "\t"
-                                + dmgFields;
+                                + dmgFields + "\t"
+                                + devSeq + "\t" + devCmd + "\t"
+                                + monsterFields;
                     }
                 }
 

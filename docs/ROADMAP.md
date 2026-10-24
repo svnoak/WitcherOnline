@@ -12,7 +12,7 @@ This fork narrows that gap in increments.
 | 1 | Party **kill sync** | ✅ working | A party member's monster kill kills the matching monster in your world. |
 | 2 | Party **damage mirroring** | ✅ working | Hits mirror onto matching enemies → shared effective HP. Staggers stay local. |
 | 2.5 | **Hostility-based targeting** | ✅ working | Sync to anything hostile that isn't immortal/invulnerable/unconscious/fist-fight. Bandits included; brawls & quest NPCs spared. |
-| 3 | **Monster position/health mirroring** | ⬜ next | Same monsters in the same place with a shared HP bar, so bombs / Northern Wind / oils can be planned around. The real prize. |
+| 3 | **Monster position/health mirroring** | 🔶 prototype | Same monsters in the same place, so bombs / Northern Wind / oils can be planned around. Position-nudge prototype in `monsterSync.ws` (authority = smallest username, 35 % lerp per tick, UPDATE4 fields 27+). Not yet verified in-engine; see the rung-3 checklist in TESTING.md. |
 | 4 | **Host-authoritative encounters** | ⬜ future | One client owns an encounter's monster AI; others render puppets. Shared aggro. |
 | 5 | **Full AI puppeting** | ⬜ hard | Guests get a cleared map + the host's live NPCs/monsters projected. Months, not evenings. The four hard problems below. |
 
@@ -39,7 +39,14 @@ The jump from "mirror events" to "mirror entities" needs:
 3. **Position channel** — a higher-rate stream (like the 20 ms movement channel) carrying {monsterId, pos, hp} for engaged monsters only (cap the count).
 4. **Local AI suppression on the non-owner** — freeze/cull the non-authoritative copy's navigation so it doesn't fight its mirrored position. This is the edge of rung 4.
 
-Decision needed before building rung 3: **position-nudge vs. full-authority**. Position-nudge (gently lerp your copy toward the party-average position when it drifts) is cheap and keeps AI local — enough for "bomb the same cluster". Full authority is correct but opens the rung-4 problems. Recommend prototyping position-nudge first and measuring real drift with a friend.
+**Decided 2026-10-23 (position-nudge vs. full-authority), measured with the test bot:**
+position-nudge works only for monsters that are **not engaged**. For an engaged monster the
+AI drives the animation while the nudge drives the position, so the wolf runs forward
+while sliding sideways — unacceptable even with 20 Hz interpolation and capped steps.
+Therefore rung 3 = **out-of-combat pack alignment** (`monsterSync.ws` skips in-combat
+copies), and engaged monsters move to rung 4: the non-authority's copy stops running its
+own AI and is driven by real movement actions toward the authority's reported position,
+so animation and direction agree. Prototype branch: `rung4-monster-authority`.
 
 ## Open questions
 

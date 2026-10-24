@@ -14,6 +14,7 @@
 				<Entry varId="MPGhosts_AutoDeclineTrade" value="false"/>
 				<Entry varId="MPGhosts_AutoDeclineGwent" value="false"/>
 				<Entry varId="MPGhosts_KillSync" value="true"/>
+				<Entry varId="MPGhosts_MonsterSync" value="false"/>
 			</Preset>
 		</PresetsArray>
 		<VisibleVars>
@@ -49,6 +50,7 @@
 			<Var id="MPGhosts_AutoDeclineTrade" displayName="MPGhosts_AutoDeclineTrade" displayType="TOGGLE"/>
 			<Var id="MPGhosts_AutoDeclineGwent" displayName="MPGhosts_AutoDeclineGwent" displayType="TOGGLE"/>
 			<Var id="MPGhosts_KillSync" displayName="MPGhosts_KillSync" displayType="TOGGLE"/>
+			<Var id="MPGhosts_MonsterSync" displayName="MPGhosts_MonsterSync" displayType="TOGGLE"/>
 		</VisibleVars>
 		
 	</Group>

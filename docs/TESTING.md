@@ -32,7 +32,8 @@ Add a case here whenever you touch packet framing or validation.
 
 Launch the game. The engine recompiles `mods/modWitcherOnline` scripts and reports
 errors with file:line. This is the only check for WitcherScript syntax (reserved
-keywords like `map`/`hint`) and against-vanilla type/signature drift. Keep
+keywords like `map`/`hint`/`def`; a string literal may not end in a backslash) and
+against-vanilla type/signature drift. Keep
 `DBGConsoleOn=true` in `bin/config/base/general.ini` for console access.
 
 ## Layer 4 — integration via the test bot (semi-automated)
@@ -44,8 +45,11 @@ server, so party/area/sequence gating is exercised end to end — solo. See
 Drive the bot without alt-tabbing by writing to `server/tools/botcmd.txt` (it polls
 the file, runs each line, clears it). Commands: `follow <name>`, `party <name>`,
 `kill`, `dmg <amount>`, `killin <sec>`, `dmgin <sec> <amount>`, `assist on|off [amt]`,
-`log on|off`, `status`, `quit`. Assist mode auto-emits damage while the followed
-player is in combat (default on).
+`spawnmon [hint] [offX] [offY]`, `stopmon`, `log on|off`, `status`, `quit`. Assist mode
+auto-emits damage while the followed player is in combat (default on). `spawnmon`
+reports a fake monster at (followed player + offset, default +5 m on X) in every
+UPDATE4 until `stopmon`; `start-testbot.cmd` names the bot `AAABot` so it sorts
+before your username and becomes the position authority (your game is the nudger).
 
 Read results from `bin/WitcherOnline/WitcherOnline.log` (the `WO_Dbg` trace) rather
 than in-game notifications — the notification queue lags badly under load and hid a
@@ -59,6 +63,60 @@ real result for us. The log is instant and complete.
 4. **Damage sync**: fight wolves with `assist on` → log shows `ApplySyncedDamage … hpBefore/hpAfter`, they die faster.
 5. **Human safety**: start a **fist fight** → log shows `SKIP protected (…fistfight)`; the brawler goes unconscious, not dead.
 6. **Non-combatant safety**: stand among neutral townsfolk during a sync event → none are targeted (not hostile).
+
+### Bot-driven testing (one person plays, the bot does the typing)
+
+The bot can issue **dev commands** to your game (`devCmd.ws`, UPDATE4 fields 27/28).
+Anything written to `botcmd.txt` as `cmd <verb> <args…>` reaches `WO_RunDevCmd` as
+`verb|arg|arg`; `spawn [template] [count] [dist]` is a shortcut for `cmd spawn …`.
+Verbs today: `spawn`, `dbg`, `nudgetest`, `killnearest`, `dmgnearest`. Adding a mechanism
+= one branch in `WO_RunDevCmd` (parameters via `WO_DevArg*` with defaults); the bot needs
+no change. The channel is gated by `WO_DevCommandsEnabled()` — **set it to false before
+release**. A typical driven session:
+
+```
+spawn wolf 2 4        # two hostile wolves 4 m in front of the player
+spawnmon wolf 5 0     # bot (authority) reports a wolf 5 m beside the player → nudges
+stopmon
+cmd dmgnearest 80     # damage-sync path on the nearest hostile
+```
+
+### Rung 3 checklist (monster position nudge)
+
+Prerequisite: enable **Sync Party Monster Positions (experimental)** in Options → Mods
+(`MPGhosts_MonsterSync`, default off). It stays off in `dx12user.settings` until you flip it.
+
+1. **Compile**: launch the game; `monsterSync.ws` must compile (new file, new exec commands).
+2. **Solo nudge, no bot**: stand near a hostile (wolves), console `testnudge 5 0`.
+   Log shows `MonSync 'none' -> 'Wolf' drift=… nudged to (…)`; repeat → drift shrinks ~35 % per call.
+   `testnudge 0 0` with the wolf within 1 m → `hold` (deadzone). Nothing hostile nearby → `no match`.
+3. **Authority**: with the bot in your party, console `monauth` → log says `authority='AAABot'`.
+   Without the bot it says your own name (you would be authority → receiver skips, by design).
+4. **Bot-driven nudge**: `spawn wolf 2 4` then `spawnmon wolf 5 0` in `botcmd.txt`. The log
+   shows `MonSync 'wolf' -> 'Wolf' drift=… new target` / `target refreshed` on each bot report
+   and `MonSync tick: 1 copies sliding, … steps total` about once a second while the copy
+   moves. The matched wolf slides toward the point 5 m beside you. `stopmon` ends it.
+   Measured 2026-10-23: drift hovers at 1–2.5 m (the wolf's AI pulls it back toward the
+   player while the nudge pulls it out) at ~14 steps/s — that tug-of-war is the
+   position-nudge-vs-authority data point. Note the first dev command after the bot joins is
+   swallowed by the per-sender sequence baseline unless the sender idled at seq 0 first.
+5. **Gates**: toggle off → no `MonSync` lines at all. `party` the bot to someone else →
+   `SKIP not same party`. Expect `SKIP (I am authority …)` if the bot's name sorts after yours.
+6. **Safety**: fist fight / neutral NPCs are never moved (same eligibility rule as kill sync).
+
+### Rung 4 checklist (monster puppeting, branch `rung4-monster-authority`)
+
+`monsterPuppet.ws` + hooks in `monsterSync.ws`/`devCmd.ws`. Runtime toggle only.
+
+1. **Compile**: launch; `monsterPuppet.ws` must compile.
+2. `cmd puppet 1` (bot) or console `puppet 1` → notification "monster puppeting ON".
+3. `spawn wolf 2 8`, then `spawnmon wolf 5 0`. Log: `Puppet: acquired 'Wolf' forceId=…`, then
+   `Puppet: 'Wolf' move to (…) drift=…`. The matched wolf should **stop attacking you**, run to
+   the point 5 m beside you with a normal run animation, and follow that point as you walk.
+   The unmatched wolf keeps fighting you normally.
+4. Hit the puppet: damage sync still mirrors (`ApplySyncedDamage`), kill sync still kills it.
+5. `stopmon` → within 1 s `Puppet: released 'Wolf'` and it resumes attacking you.
+6. `cmd puppet 0` releases everything at once.
 
 ## What is deliberately NOT tested
 

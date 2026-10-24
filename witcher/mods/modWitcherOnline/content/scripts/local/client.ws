@@ -4617,6 +4617,13 @@ statemachine class r_MultiplayerClient
         WO_HandleRemoteKill(gp, killSeq, killHint, killX, killY, killZ);
         WO_HandleRemoteDamage(gp, dmgSeq, dmgHint, dmgX, dmgY, dmgZ, dmgAmount);
 
+        // Variable-length tail of the same UPDATE4, read straight off the
+        // inbound fields (WO_* accessors are still valid here):
+        //   27/28  dev command channel (devCmd.ws, test tooling)
+        //   29+    monster position block (monsterSync.ws)
+        WO_HandleDevCmd(gp);
+        WO_HandleRemoteMonsters(gp);
+
         p = hm_getRemotePlayer(playersByServerId, serverPlayerId);
 
         if(!p)
@@ -5562,6 +5569,8 @@ statemachine class r_MultiplayerClient
             WO_Float(15),
             WO_Int(16), WO_Str(17), WO_Float(18), WO_Float(19), WO_Float(20),
             WO_Int(21), WO_Str(22), WO_Float(23), WO_Float(24), WO_Float(25), WO_Float(26));
+        // Fields 27+ (dev command channel, monster block) are read inside
+        // updatePlayerData4 once the sender is resolved — see the end of it.
     }
 
     function WO_PumpInbound(maxMessages : int)
@@ -6578,6 +6587,14 @@ statemachine class r_MultiplayerClient
 
         list += woDmgOutAmount;
         list += " ";
+
+        // dev command channel (devCmd.ws): a real client never issues commands.
+        list += "0 none";
+
+        // monster position nudge (see monsterSync.ws): slide targeted copies
+        // on this 50 ms tick, then append our own report " count hint x y z ..."
+        WO_TickMonsterNudge();
+        list += WO_GatherMonsterData();
 
         WO_Send("wo4 "+wo_getMovementData()+list);
     }
