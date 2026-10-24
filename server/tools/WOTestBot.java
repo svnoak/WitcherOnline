@@ -4,6 +4,8 @@ import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Scanner;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -47,13 +49,19 @@ public class WOTestBot
     private static volatile boolean assistMode = true;
     private static volatile double assistAmount = 150.0;
     private static volatile boolean followInCombat = false;
+    // Where the bot stands relative to the followed player. 3 m (was 1.5/1.5) so a
+    // monster biting the bot's ghost is clearly distinguishable from one biting you.
+    private static volatile double followOffX = 3.0;
+    private static volatile double followOffY = 0.0;
 
     private static volatile String killFields = "0\tnone\t0\t0\t0";
     private static volatile String dmgFields = "0\tnone\t0\t0\t0\t0";
 
     // Dev command channel (devCmd.ws): seq + "verb|arg|arg". Applied once per seq
     // increase by same-party receivers. "0 none" = nothing pending.
-    private static volatile int devSeq = 0;
+    // Starts from a time-based value, not 0: a restarted bot must exceed the seq a running
+    // game already applied for this name. A fresh game baselines on it (devCmd is "none").
+    private static volatile int devSeq = (int) ((System.currentTimeMillis() / 1000L) % 100_000_000L);
     private static volatile String devCmd = "none";
     // Commands queue here and are drained one per UPDATE4 so rapid-fire input
     // never overwrites an unsent command.
@@ -245,6 +253,19 @@ public class WOTestBot
                     break;
                 }
 
+                case "gear":
+                    // gear on|off — copy the followed player's equipment so the ghost is visible (default on)
+                    mirrorGear = parts.length < 2 || parts[1].equalsIgnoreCase("on");
+                    log("gear mirroring " + (mirrorGear ? "ON" : "OFF") + (gearFields == null ? " (nothing captured yet)" : ""));
+                    break;
+
+                case "offset":
+                    // offset <x> <y> — where the bot stands relative to the followed player (default 3 0)
+                    if (parts.length > 1) followOffX = Double.parseDouble(parts[1]);
+                    if (parts.length > 2) followOffY = Double.parseDouble(parts[2]);
+                    log("follow offset = (" + followOffX + "," + followOffY + ")");
+                    break;
+
                 case "monstate":
                     // monstate <0|1|2> — change the reported state live (2 = attacking)
                     if (parts.length > 1) monState = Integer.parseInt(parts[1]);
@@ -292,12 +313,12 @@ public class WOTestBot
                 case "status":
                     synchronized (posLock)
                     {
-                        log("follow=" + followName + " party=" + partyLeader + " pos=(" + px + "," + py + "," + pz + ") area=" + parea + " packetsIn=" + packetsIn.get());
+                        log("follow=" + followName + " offset=(" + followOffX + "," + followOffY + ") party=" + partyLeader + " pos=(" + px + "," + py + "," + pz + ") area=" + parea + " packetsIn=" + packetsIn.get());
                     }
                     break;
 
                 case "help":
-                    log("commands: follow <name> | party <name> | kill | dmg <amount> | killin <sec> | dmgin <sec> <amount> | assist on/off [amount] | spawnmon [hint] [offX] [offY] [state] [heading] | monstate <0|1|2> | monheading <deg> | stopmon | spawn [template] [count] [dist] | cmd <verb> [args...] | log on/off | status | quit");
+                    log("commands: follow <name> | offset <x> <y> | gear on/off | party <name> | kill | dmg <amount> | killin <sec> | dmgin <sec> <amount> | assist on/off [amount] | spawnmon [hint] [offX] [offY] [state] [heading] | monstate <0|1|2> | monheading <deg> | stopmon | spawn [template] [count] [dist] | cmd <verb> [args...] | log on/off | status | quit");
                     log("dev verbs (devCmd.ws): spawn|template|count|dist, dbg|text, nudgetest|offX|offY, killnearest|hint, dmgnearest|amount|hint, puppet|0/1, puppetmode|0-4");
                     break;
 
@@ -342,6 +363,11 @@ public class WOTestBot
                     log("party leader = " + partyLeader);
                 }
 
+                if ((opcode.equals("UPDATE1A") || opcode.equals("UPDATE1B")) && username.equals(followName) && parts.length >= 5)
+                {
+                    captureGear(opcode, parts);
+                }
+
                 if (opcode.equals("UPDATE1A") && username.equals(followName) && parts.length >= 16)
                 {
                     // logical field 10 (inCombat) sits at parts[15]:
@@ -380,6 +406,39 @@ public class WOTestBot
         }
     }
 
+    // Gear mirroring: the bot's ghost renders as an empty body (only the neck) when
+    // UPDATE1 fields 50-61 are "none". Copy the followed player's equipment names
+    // instead, so the ghost is visible and its reactions can be judged by eye.
+    // A real client splits UPDATE1 into 1A + 1B halves (same updSeq); fields are
+    // the concatenation of both halves from parts[5] on.
+    private static volatile boolean mirrorGear = true;
+    private static volatile String gearFields = null;   // 12 tab-joined names, or null
+    private static String[] last1A = null;
+    private static String[] last1B = null;
+
+    private static void captureGear(String opcode, String[] parts)
+    {
+        if (opcode.equals("UPDATE1A")) last1A = parts; else last1B = parts;
+        if (last1A == null) return;
+
+        List<String> fields = new ArrayList<>();
+        for (int i = 5; i < last1A.length; i++) fields.add(last1A[i]);
+        if (fields.size() < 62)
+        {
+            // Needs the matching second half.
+            if (last1B == null || !last1B[3].equals(last1A[3])) return;
+            for (int i = 5; i < last1B.length; i++) fields.add(last1B[i]);
+        }
+        if (fields.size() < 62) return;
+
+        String g = String.join("\t", fields.subList(50, 62));
+        if (!g.equals(gearFields))
+        {
+            gearFields = g;
+            log("mirroring gear: " + g.replace('\t', ' '));
+        }
+    }
+
     private static final AtomicInteger update1Seq = new AtomicInteger(1);
 
     /**
@@ -409,7 +468,11 @@ public class WOTestBot
         // 42-49: yaw stamina swirling rend channeling menuName lastActionTime lastAction
         sb.append("\t0\t100\tfalse\tfalse\tfalse\tnone\t0\t0");
         // 50-61: steel silver armor gloves pants boots head hair steelScab silverScab crossbow mask
-        sb.append("\tnone\tnone\tnone\tnone\tnone\tnone\tnone\tnone\tnone\tnone\tnone\tnone");
+        String gear = gearFields;
+        if (mirrorGear && gear != null)
+            sb.append("\t").append(gear);
+        else
+            sb.append("\tnone\tnone\tnone\tnone\tnone\tnone\tnone\tnone\tnone\tnone\tnone\tnone");
         // 62-68: isRiding ridingPlayerId outgoingTradeTo outgoingTradeItem outgoingTradePrice outgoingTradeFlag horseAppearance
         sb.append("\tfalse\t0\tnone\tnone\t0\t0\tnone");
         // 69-72: morphActive morphType morphAppearance morphRotation
@@ -455,8 +518,8 @@ public class WOTestBot
 
                 synchronized (posLock)
                 {
-                    double bx = px + 1.5;
-                    double by = py + 1.5;
+                    double bx = px + followOffX;
+                    double by = py + followOffY;
                     int movSeq = moveSeq.getAndIncrement();
 
                     move = "MOVE\t" + botName + "\t" + movSeq + "\t"

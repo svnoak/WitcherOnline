@@ -17,6 +17,9 @@ Read before touching scripts, the wire, or NPC AI. Newest at the bottom of each 
   conversion (`StringToName` does not exist) — `name`s must be literals, so dynamic
   tags come from a fixed pool (`WO_PuppetGoal0..5`).
 - `bool + string` concatenation is not safe; convert explicitly (`WO_B()`).
+- `obj != NULL` / `obj == NULL` do not compile ("Unable to find suitable operator
+  'OperatorNotEqual' … (handle:CActor, void)"). Test with `if(obj)` / `if(!obj)`, or a
+  helper (`WO_HasActor`). `return NULL;` is fine.
 - `@addMethod` functions can call public members of the class; prefer the public
   helpers (`getPlayerByServerId`, `getPartyMembers`) over private fields.
 - `CInputManager::IgnoreGameInput` became native (`import final function`); area API
@@ -41,6 +44,9 @@ Read before touching scripts, the wire, or NPC AI. Newest at the bottom of each 
 - `getPlayerByServerId` uses `playersByServerId` (visible/area players); party members
   live in `globalPlayersByServerId`. The sender `gp` resolved in `updatePlayerData4` is
   the one to pass around.
+- `getPartyMembers()` returns those **global** entries, and their `.ghost` is NULL. The
+  spawned ghost hangs off the visible entry: `getPlayerByServerId(member.serverPlayerId).ghost`
+  (`WO_AggroGhostOf`). First aggro run found `ghosts=0` because of this.
 
 ## Engine / NPC AI
 
@@ -68,6 +74,12 @@ Read before touching scripts, the wire, or NPC AI. Newest at the bottom of each 
 - Forced trees target entities **by tag**. The mod's `fx_ent.w2ent` (DLC) loads fine
   in Remastered and works as an invisible goal marker; `theGame.CreateEntity(…, tags)`
   plus an explicit `AddTag` is what `r4Player` does.
+- Wolves pick combat targets **natively**: vanilla's script `CBehTreeCombatTargetSelectionTask`
+  never runs on them. Evidence: our own hits never set `lastAttacker` (its `BeingHit`
+  handler), a credited `lastAttacker` sat unread for 30 s, `UnforceTarget` did not change
+  the target, and a trace in the wrapped `EvaluatePotentialTarget` never fired. Only the
+  `ForceTarget`/`UnforceTarget` gameplay events reach them. To steer a wolf, score in
+  script and apply with `ForceTarget`.
 - `spawn('wolf')` from the console resolves to
   `characters\npc_entities\monsters\wolf_lvl1.w2ent`; force hostility with
   `SetTemporaryAttitudeGroup('hostile_to_player', AGP_Default)`. Spawned-hostile wolves
@@ -84,3 +96,14 @@ Read before touching scripts, the wire, or NPC AI. Newest at the bottom of each 
   before iterating; every script change is a full game relaunch.
 - Don't fire two dev commands within one packet interval without a queue — the second
   overwrote the first before it was sent (fixed with the bot's send queue).
+
+## Test bot
+
+- The bot's ghost rendered as a bare neck + nameplate because UPDATE1 fields 50–61
+  (weapons, armor, head, hair…) were "none". The bot now mirrors the followed player's
+  values from their 1A+1B halves (`gear on`, default). The ghost then looks like you.
+- A **restarted** bot used to start devSeq at 0, below what the running game had already
+  applied for that name → every command silently ignored. devSeq now starts from a
+  time-based value: always above the old one, and a fresh game baselines on it.
+- On this machine plain `java` on PATH is broken ("could not find java.dll"); launch with
+  `C:\Users\Kim\.jdks\openjdk-21.0.2\bin\java.exe`, as the server does.

@@ -44,7 +44,9 @@ server, so party/area/sequence gating is exercised end to end — solo. See
 `ARCHITECTURE.md`. Launchers: `start-server.cmd`, `start-testbot.cmd`.
 
 Drive the bot without alt-tabbing by writing to `server/tools/botcmd.txt` (it polls
-the file, runs each line, clears it). Commands: `follow <name>`, `party <name>`,
+the file, runs each line, clears it). Commands: `follow <name>`, `offset <x> <y>` (where the bot stands
+relative to you, default 3 m on X), `gear on|off` (copy your equipment so the bot's
+ghost is visible; default on), `party <name>`,
 `kill`, `dmg <amount>`, `killin <sec>`, `dmgin <sec> <amount>`, `assist on|off [amt]`,
 `spawnmon [hint] [offX] [offY]`, `stopmon`, `log on|off`, `status`, `quit`. Assist mode
 auto-emits damage while the followed player is in combat (default on). `spawnmon`
@@ -92,7 +94,7 @@ The bot can issue **dev commands** to your game (`devCmd.ws`, UPDATE4 fields 27/
 Anything written to `botcmd.txt` as `cmd <verb> <args…>` reaches `WO_RunDevCmd` as
 `verb|arg|arg`; `spawn [template] [count] [dist]` is a shortcut for `cmd spawn …`.
 Verbs today: `spawn`, `dbg`, `nudgetest`, `killnearest`, `dmgnearest`, `puppet` (0/1),
-`puppetmode` (0–4; rung-4 branch). Adding a mechanism
+`puppetmode` (0–4; rung-4 branch), `aggro` (0–3), `aggroprobe`. Adding a mechanism
 = one branch in `WO_RunDevCmd` (parameters via `WO_DevArg*` with defaults); the bot needs
 no change. The channel is gated by `WO_DevCommandsEnabled()` — **set it to false before
 release**. A typical driven session:
@@ -152,6 +154,51 @@ unmistakable on screen.
 7. `cmd puppet 0` releases everything at once; `cmd puppetmode N` switches recipe (releases all).
    Known non-working recipes, kept for reference: bare follow tree at `BTAP_Emergency`
    (accepted, ignored); script-issued `ActionMoveToAsync` (rejected on NPCs).
+
+### Shared aggro checklist (branch `rung4-monster-authority`)
+
+Run 2026-10-24, all modes behaved as listed below. On screen a forced wolf ran to the
+(now visible, gear-mirrored) bot and bit it; the bot played a small reaction and lost no
+health. Two cleanup bugs found in mode 0 (wolf↔ghost hostility left on one side, probe
+made the ghost visible while off) are fixed. The probe fix is verified (`visible=0` while
+off), and so is the two-sided attitude reset (mode 2 → 0: both wolves `att=friendly
+dangerous=0`, ghost hidden and out of combat).
+
+`sharedAggro.ws`, runtime toggle only. Here your game runs the wolves' real AI and the
+bot's ghost stands in for the friend. The bot stands **3 m** from you, so a wolf biting
+the ghost is visibly not biting you. Keep puppeting off (`cmd puppet 0`) and no `spawnmon`.
+Filter the log on `Aggro:`.
+
+1. **Compile**: launch; `sharedAggro.ws` must compile.
+2. `assist off`, `spawn wolf 2 8`, then `cmd aggroprobe` → each wolf shows `att=hostile`
+   toward the player but not toward `ghost:AAABot`, and the ghost `visible=0`. Baseline.
+3. `cmd aggro 1` (vanilla parity) → `ghost 'AAABot' made gameplay-visible`, then one
+   `linked … forced=0 att=hostile dangerous=1` per wolf. A party ghost now gets the
+   player's +600, so each wolf should pick **whichever of you is closer** when it engages
+   (compare `dPlayer`/`dGhost` on the `linked` line with the `target` line). Use
+   `offset 8 0` and face the bot when spawning to put wolves nearer the ghost.
+   Hit re-evaluation: `dmg 30` from the bot → `ApplySyncedDamage`, `hit credit …`, then
+   `re-eval 'Wolf' hit by ghost:AAABot current=player scores: player=… ghost:AAABot=… -> X`.
+   With the bot at `offset 1.5 0`, the bot's +100 should usually beat your +50 and the
+   wolf switches (`target player -> ghost:AAABot`). Your own sword hit logs the same line
+   with `hit by player` and pulls it back (verified 2026-10-24: 1557 vs 1547, back on you
+   1.4 s after the force was released). Wolves select targets natively, so the first
+   pick at engage time is the engine's, not this formula (see LEARNINGS).
+4. `cmd aggro 2` (split) → every second wolf `forced=1`, then
+   `'Wolf' target player -> ghost:AAABot`. On screen that wolf runs to the bot's ghost and
+   attacks it (`ATTACKING ghost:AAABot`). Bites hit nothing: the ghost is invulnerable.
+5. `cmd aggro 3` → all wolves on the ghost; you can walk away unattacked. A wolf that is
+   still idle when forced shows `target none` and goes for the ghost once it engages
+   (seen after ~20 s); the force is not lost.
+6. Watch `ghostInCombat=1` in the target lines: the ghost's own AI enters combat as soon
+   as a forced wolf engages it (seen every run) and leaves it when the fight ends. No
+   movement break observed yet.
+7. `cmd aggro 0` → `unlinked … (aggro off)` per wolf; they return to you and the ghost is
+   hidden again.
+
+Not covered yet: relaying a bite on the ghost to the friend's game (needs a wire field),
+gating on authority (today any game with the toggle on links its local wolves), and the
+dismount path in `remotePlayer.ws`, which re-hides the ghost until the next respawn.
 
 ## What is deliberately NOT tested
 

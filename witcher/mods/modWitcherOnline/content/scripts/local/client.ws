@@ -6594,6 +6594,7 @@ statemachine class r_MultiplayerClient
         // monster position nudge (see monsterSync.ws): slide targeted copies
         // on this 50 ms tick, then append our own report " count hint x y z ..."
         WO_TickMonsterNudge();
+        WO_TickSharedAggro();   // sharedAggro.ws: runtime-toggled, no-op when off
         list += WO_GatherMonsterData();
 
         WO_Send("wo4 "+wo_getMovementData()+list);

@@ -14,6 +14,8 @@
 //   nudgetest|<offX>|<offY>                       one monsterSync nudge step toward player+offset
 //   killnearest|<hint>                            kill-sync receive path at the player
 //   dmgnearest|<amount=50>|<hint>                 damage-sync receive path at the player
+//   aggro|<0-3>                                   shared aggro on party ghosts (sharedAggro.ws)
+//   aggroprobe                                    log hostiles' targets/attitudes toward ghosts
 
 function WO_DevCommandsEnabled() : bool
 {
@@ -176,6 +178,16 @@ public function WO_RunDevCmd(cmd : string)
 	{
 		// atktest — force the current attack recipe on the nearest non-puppeted hostile
 		WO_PuppetAttackTest();
+	}
+	else if(verb == "aggro")
+	{
+		// aggro|<0-3> — shared aggro on party ghosts (sharedAggro.ws): 0 off, 1 vanilla, 2 split, 3 all
+		WO_SetAggroMode(WO_DevArgInt(args, 0, 0));
+	}
+	else if(verb == "aggroprobe")
+	{
+		// aggroprobe — log every nearby hostile's target and attitude toward each party ghost
+		WO_AggroProbe();
 	}
 	else if(verb == "killnearest")
 	{

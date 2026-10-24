@@ -70,11 +70,35 @@ What the original plan asked for, and what we actually did:
    ever fight the authority. For the friend to be attackable, the authority's game must
    treat the friend's `MPEntity` ghost as a threat. Likely a temporary attitude group on
    the ghost plus a hit relay from the authority to the friend.
+   **Targeting verified 2026-10-24** with the bot: `sharedAggro.ws` (dev toggle
+   `aggro 0–3`) uses vanilla's `ForceTargetQuest` recipe (pair attitude hostile,
+   `NoticeActor`, `ForceTarget` event) and makes the ghost gameplay-visible. Forced
+   wolves retarget the ghost within 50 ms and keep biting it; unforced ones still pick
+   the player (+600 bonus). The bot stands 3 m away (`offset`) and mirrors the player's
+   gear (`gear`) so its ghost is visible.
+   **Decision 2026-10-24: stay as close to vanilla as possible, re-evaluate on hit.**
+   Wolves select targets natively; vanilla's script target task never runs on them (see
+   LEARNINGS). So aggro mode 1 re-evaluates on every hit, ours or a friend's synced one:
+   the script scores the player and each party ghost with vanilla's formula (distance,
+   +600 for any player, +100 for the hitter, +50 for the current target) and applies the
+   winner with `ForceTarget` / `UnforceTarget`, at most once per second per monster. A
+   wrapped `EvaluatePotentialTarget` also gives ghosts the player's +600 for monsters that
+   do use the script task. No fixed split; forced modes 2/3 stay as test tools.
+   **Verified in-engine 2026-10-24:** a bot hit moved a wolf from the player to the ghost
+   (1352 vs 1476, switch within 35 ms); the player's hit on that wolf won 1557 vs 1547,
+   released the force, and native selection put it back on the player 1.4 s later.
+   Next: hit relay (wire field) so a bite on the ghost damages the friend, then
+   authority gating.
 5. **Release hygiene:** `WO_DevCommandsEnabled()` → false, strip per-event `WO_Dbg`,
    decide whether the bot stays in the repo.
 6. **Selective spawn suppression** (hard problem #1) only once 1–4 hold up with a friend.
 
 ### Smaller TODOs
+
+- `killSync.ws` records our own kills/damage only when `IsMonster()`, which is false for
+  wolves (`MC_Beast`), so our hits on wolves are never sent to the party. Use the attitude
+  rule (`WO_IsNudgeableMonster`) instead. Matters for the hit relay and for aggro on the
+  friend's side.
 
 - Kill/damage seq baseline swallows a sender's first non-zero event; bots should idle at
   0 (dev channel already does). Consider aligning kill/dmg with the dev-channel rule.

@@ -334,7 +334,7 @@ public function WO_FlushDamageEvent()
 }
 
 @addMethod(r_MultiplayerClient)
-public function WO_ApplySyncedDamage(dmgPos : Vector, nameHint : string, amount : float)
+public function WO_ApplySyncedDamage(dmgPos : Vector, nameHint : string, amount : float, optional fromGp : r_RemotePlayer)
 {
 	var target : CNewNPC;
 	var action : W3DamageAction;
@@ -366,6 +366,9 @@ public function WO_ApplySyncedDamage(dmgPos : Vector, nameHint : string, amount 
 	woApplyingSyncedDamage = false;
 
 	WO_Dbg("ApplySyncedDamage: done, hpAfter=" + FloatToStringPrec(target.GetHealthPercents(), 0));
+
+	// sharedAggro.ws: credit the hit to the sender's ghost (no-op unless aggro mode 1)
+	WO_AggroCreditHit(target, fromGp);
 }
 
 @addMethod(r_MultiplayerClient)
@@ -428,7 +431,7 @@ public function WO_HandleRemoteDamage(gp : r_RemotePlayer, dmgSeq : int, dmgHint
 	dmgPos.Z = dmgZ;
 
 	WO_Dbg("  -> applying at (" + FloatToStringPrec(dmgX,0) + "," + FloatToStringPrec(dmgY,0) + "," + FloatToStringPrec(dmgZ,0) + ")");
-	WO_ApplySyncedDamage(dmgPos, dmgHint, dmgAmount);
+	WO_ApplySyncedDamage(dmgPos, dmgHint, dmgAmount, gp);
 }
 
 // Set once when UPDATE4 sync data arrives from a player the game has not
@@ -476,6 +479,17 @@ function OnTakeDamage( action : W3DamageAction )
 			{
 				theGame.r_getMultiplayerClient().WO_RecordMonsterDamage(this, total);
 			}
+		}
+	}
+
+	// sharedAggro.ws (mode 1): our own hit re-evaluates the target, same as a
+	// friend's synced hit. Not gated on IsMonster(): wolves are MC_Beast.
+	if(action && thePlayer && !this.HasTag('MPEntity') && !theGame.r_getMultiplayerClient().woApplyingSyncedDamage)
+	{
+		attackerActor = (CActor)action.attacker;
+		if(attackerActor == thePlayer)
+		{
+			theGame.r_getMultiplayerClient().WO_AggroReevalOnHit(this, thePlayer);
 		}
 	}
 }
