@@ -57,9 +57,10 @@ What the original plan asked for, and what we actually did:
 
 ## Next steps (rung 4 → 5), in order
 
-1. **Puppet attacks / animation state.** Add a coarse per-monster state to the report
-   (idle / moving / attacking, plus heading) so the non-authority can trigger an attack
-   animation and face the right way. Wire change: +2 fields per monster at 30+.
+1. ~~**Puppet attacks / animation state.**~~ Done 2026-10-24: the report carries heading +
+   state (idle/moving/attacking) per monster; the puppet plays its own attack via the swap
+   recipe (see LEARNINGS). Left: confirm facing by eye; shorten the swap gap (re-force
+   follow on attack end instead of a fixed 1.5 s) so the wolf's own AI never flickers on.
 2. **Config entry for puppeting** (`MPGhosts_MonsterPuppet` + w3strings) instead of the
    runtime-only dev toggle; default off until the two-machine test passes.
 3. **Two-machine test** with a friend on `rung4-monster-authority`: latency, authority

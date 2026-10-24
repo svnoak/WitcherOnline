@@ -58,7 +58,7 @@ fork additions. Sender side is `wo_get4`; both must stay in lockstep with this t
 | **27** | int | **devSeq** (dev command channel, test tooling; real clients send 0) |
 | **28** | str | **devCmd** (`verb\|arg\|arg…`, "none"; applied once per seq increase, same party only, while `WO_DevCommandsEnabled()`) |
 | **29** | int | **monCount** (0–6; monster position block, rung 3; 0 when `MPGhosts_MonsterSync` is off) |
-| **30+4k … 33+4k** | str, float×3 | **monHint, monX, monY, monZ** for monster k (k < monCount). Variable length; always last. |
+| **30+6k … 35+6k** | str, float×4, int | **monHint, monX, monY, monZ, monHeading (yaw °), monState** for monster k (k < monCount). State: 0 idle, 1 moving, 2 attacking (`CNewNPC.IsAttacking`). Variable length; always last. |
 
 Receiver rule for the monster block: only the **authority's** report is applied — the
 lexicographically-smallest username (`StrCmp`) among you + your party — and only by

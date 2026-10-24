@@ -21,7 +21,7 @@
 // Gated by MPGhosts_MonsterSync, default off. Party- and area-scoped. Never
 // moves non-monsters or MPEntity ghosts.
 //
-// Wire: UPDATE4 field 29 = count, then 4 fields per monster (hint x y z). See
+// Wire: UPDATE4 field 29 = count, then 6 fields per monster (hint x y z heading authState). See
 // docs/PROTOCOL.md. Trace: WO_Dbg lines prefixed "MonSync" in WitcherOnline.log.
 
 @addField(r_MultiplayerClient)
@@ -34,6 +34,10 @@ var woMonTgtNpc : array<CNewNPC>;
 var woMonTgtPos : array<Vector>;
 @addField(r_MultiplayerClient)
 var woMonTgtStamp : array<float>;
+@addField(r_MultiplayerClient)
+var woMonTgtHeading : array<float>;   // authority copy's yaw (degrees)
+@addField(r_MultiplayerClient)
+var woMonTgtState : array<int>;       // 0 idle, 1 moving, 2 attacking (authority's view)
 
 @addField(r_MultiplayerClient)
 var woMonDbgTick : int;                  // rate-limits the per-tick trace
@@ -96,6 +100,7 @@ public function WO_GatherMonsterData() : string
 	var ents : array<CGameplayEntity>;
 	var npc : CNewNPC;
 	var npcPos : Vector;
+	var authState : int;
 	var list : string;
 	var count : int;
 	var i : int;
@@ -124,6 +129,17 @@ public function WO_GatherMonsterData() : string
 		list += " " + FloatToStringPrec(npcPos.X, 2);
 		list += " " + FloatToStringPrec(npcPos.Y, 2);
 		list += " " + FloatToStringPrec(npcPos.Z, 2);
+		list += " " + FloatToStringPrec(npc.GetHeading(), 1);
+		authState = 0;
+		if(npc.IsAttacking())
+		{
+			authState = 2;
+		}
+		else if(npc.IsMoving())
+		{
+			authState = 1;
+		}
+		list += " " + authState;
 		count += 1;
 	}
 
@@ -144,6 +160,8 @@ public function WO_HandleRemoteMonsters(gp : r_RemotePlayer)
 	var reportedPos : Vector;
 	var trace : bool;
 	var matched : int;
+	var heading : float;
+	var authState : int;
 
 	if(!gp || !thePlayer || !theGame.GetInGameConfigWrapper().GetVarValue('MPGhosts_Main', 'MPGhosts_MonsterSync'))
 	{
@@ -194,14 +212,16 @@ public function WO_HandleRemoteMonsters(gp : r_RemotePlayer)
 
 	for(k = 0; k < count; k += 1)
 	{
-		base = 30 + k * 4;
+		base = 30 + k * 6;
 
 		nameHint = WO_Str(base);
 		reportedPos.X = WO_Float(base + 1);
 		reportedPos.Y = WO_Float(base + 2);
 		reportedPos.Z = WO_Float(base + 3);
+		heading = WO_Float(base + 4);
+		authState = WO_Int(base + 5);
 
-		if(WO_RecordMonsterTarget(nameHint, reportedPos, trace))
+		if(WO_RecordMonsterTarget(nameHint, reportedPos, heading, authState, trace))
 		{
 			matched += 1;
 		}
@@ -221,7 +241,7 @@ public function WO_ResetNudgeClaims()
 // Match one reported monster to the nearest unclaimed local hostile and
 // store/refresh its target. Returns true if a local copy was matched.
 @addMethod(r_MultiplayerClient)
-public function WO_RecordMonsterTarget(nameHint : string, reportedPos : Vector, trace : bool) : bool
+public function WO_RecordMonsterTarget(nameHint : string, reportedPos : Vector, heading : float, authState : int, trace : bool) : bool
 {
 	var ents : array<CGameplayEntity>;
 	var npc : CNewNPC;
@@ -341,11 +361,15 @@ public function WO_RecordMonsterTarget(nameHint : string, reportedPos : Vector, 
 		woMonTgtNpc.PushBack(best);
 		woMonTgtPos.PushBack(reportedPos);
 		woMonTgtStamp.PushBack(now);
+		woMonTgtHeading.PushBack(heading);
+		woMonTgtState.PushBack(authState);
 	}
 	else
 	{
 		woMonTgtPos[slot] = reportedPos;
 		woMonTgtStamp[slot] = now;
+		woMonTgtHeading[slot] = heading;
+		woMonTgtState[slot] = authState;
 	}
 
 	if(trace)
@@ -406,6 +430,8 @@ public function WO_TickMonsterNudge()
 			woMonTgtNpc.EraseFast(i);
 			woMonTgtPos.EraseFast(i);
 			woMonTgtStamp.EraseFast(i);
+			woMonTgtHeading.EraseFast(i);
+			woMonTgtState.EraseFast(i);
 			continue;
 		}
 
@@ -413,7 +439,7 @@ public function WO_TickMonsterNudge()
 		// driven by movement actions instead of drifted — engaged or not.
 		if(woPuppetEnabled)
 		{
-			WO_PuppetDrive(npc, woMonTgtPos[i]);
+			WO_PuppetDrive(npc, woMonTgtPos[i], woMonTgtHeading[i], woMonTgtState[i]);
 			continue;
 		}
 
@@ -476,7 +502,7 @@ exec function testnudge(optional offX : float, optional offY : float)
 	target.Y += offY;
 
 	client.WO_ResetNudgeClaims();
-	ok = client.WO_RecordMonsterTarget("none", target, true);
+	ok = client.WO_RecordMonsterTarget("none", target, 0, 0, true);
 
 	if(ok)
 	{

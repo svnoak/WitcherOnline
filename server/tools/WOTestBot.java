@@ -64,6 +64,8 @@ public class WOTestBot
     private static volatile double monOffX = 5.0, monOffY = 0.0;
     private static volatile String monHint = "none";
     private static volatile boolean reportMonster = false;
+    private static volatile int monState = 0;        // 0 idle, 1 moving, 2 attacking
+    private static volatile double monHeading = 0.0; // yaw degrees
 
     private static final AtomicBoolean running = new AtomicBoolean(true);
     private static final AtomicLong packetsIn = new AtomicLong(0);
@@ -230,15 +232,30 @@ public class WOTestBot
 
                 case "spawnmon":
                 {
-                    // Report a fake monster at (followed player + offset) so nudge
-                    // is observable solo. Usage: spawnmon [hint] [offX] [offY]
+                    // Report a fake monster at (followed player + offset) so nudge /
+                    // puppeting is observable solo.
+                    // Usage: spawnmon [hint] [offX] [offY] [state] [heading]
                     monHint = parts.length > 1 ? parts[1] : "none";
                     if (parts.length > 2) monOffX = Double.parseDouble(parts[2]);
                     if (parts.length > 3) monOffY = Double.parseDouble(parts[3]);
+                    if (parts.length > 4) monState = Integer.parseInt(parts[4]);
+                    if (parts.length > 5) monHeading = Double.parseDouble(parts[5]);
                     reportMonster = true;
-                    log("reporting monster '" + monHint + "' at player + (" + monOffX + "," + monOffY + ") — your nearest match will be nudged there");
+                    log("reporting monster '" + monHint + "' at player + (" + monOffX + "," + monOffY + ") state=" + monState + " heading=" + monHeading);
                     break;
                 }
+
+                case "monstate":
+                    // monstate <0|1|2> — change the reported state live (2 = attacking)
+                    if (parts.length > 1) monState = Integer.parseInt(parts[1]);
+                    log("reported monster state = " + monState);
+                    break;
+
+                case "monheading":
+                    // monheading <deg> — change the reported heading live
+                    if (parts.length > 1) monHeading = Double.parseDouble(parts[1]);
+                    log("reported monster heading = " + monHeading);
+                    break;
 
                 case "stopmon":
                     reportMonster = false;
@@ -280,8 +297,8 @@ public class WOTestBot
                     break;
 
                 case "help":
-                    log("commands: follow <name> | party <name> | kill | dmg <amount> | killin <sec> | dmgin <sec> <amount> | assist on/off [amount] | spawnmon [hint] [offX] [offY] | stopmon | spawn [template] [count] [dist] | cmd <verb> [args...] | log on/off | status | quit");
-                    log("dev verbs (devCmd.ws): spawn|template|count|dist, dbg|text, nudgetest|offX|offY, killnearest|hint, dmgnearest|amount|hint");
+                    log("commands: follow <name> | party <name> | kill | dmg <amount> | killin <sec> | dmgin <sec> <amount> | assist on/off [amount] | spawnmon [hint] [offX] [offY] [state] [heading] | monstate <0|1|2> | monheading <deg> | stopmon | spawn [template] [count] [dist] | cmd <verb> [args...] | log on/off | status | quit");
+                    log("dev verbs (devCmd.ws): spawn|template|count|dist, dbg|text, nudgetest|offX|offY, killnearest|hint, dmgnearest|amount|hint, puppet|0/1, puppetmode|0-4");
                     break;
 
                 default:
@@ -469,7 +486,8 @@ public class WOTestBot
                             // standing player would never arrive. 1 cm of alternating jitter
                             // keeps every packet distinct.
                             double jitter = ((System.nanoTime() / 250_000_000L) & 1) == 0 ? 0.01 : -0.01;
-                            monsterFields = "1\t" + monHint + "\t" + (px + monOffX + jitter) + "\t" + (py + monOffY) + "\t" + pz;
+                            monsterFields = "1\t" + monHint + "\t" + (px + monOffX + jitter) + "\t" + (py + monOffY) + "\t" + pz
+                                    + "\t" + monHeading + "\t" + monState;
                         }
                         else
                             monsterFields = "0";

@@ -27,7 +27,7 @@
 //
 // Hits on the puppet still mirror to the authority's copy through damage sync
 // (rung 2), kills through kill sync (rung 1). Not yet: the puppet attacking the
-// local player / playing the authority's attack anims (needs a wire state field).
+// local player / playing the authority's attack anims (needs a wire authState field).
 //
 // Runtime toggle: dev cmd `puppet|1` / `puppet|0`, console `puppet 1`.
 
@@ -49,6 +49,140 @@ var woPupTagIdx : array<int>;         // which pooled tag this puppet uses
 var woPupTagUsed : array<bool>;       // pool occupancy (names cannot be built at runtime)
 @addField(r_MultiplayerClient)
 var woPupGoalMoves : int;
+@addField(r_MultiplayerClient)
+var woPupAtkId : array<int>;          // forced attack action id while an attack plays (-1 = none)
+@addField(r_MultiplayerClient)
+var woPupAtkStamp : array<float>;     // when the last attack was forced
+@addField(r_MultiplayerClient)
+var woPupAttacks : int;
+@addField(r_MultiplayerClient)
+var woPupAtkMode : int;               // attack recipe, see WO_PuppetForceAttack
+
+// Candidate behaviour-graph event names for a direct attack trigger. Names cannot
+// be built from strings, so the probe (dev cmd `evtprobe`) tries this fixed list and
+// logs which ones the puppet's graph accepts.
+function WO_PuppetEventCandidate(i : int) : name
+{
+	switch(i)
+	{
+		case 0: return 'Attack';
+		case 1: return 'AttackLight';
+		case 2: return 'AttackHeavy';
+		case 3: return 'attack';
+		case 4: return 'Attack1';
+		case 5: return 'LightAttack';
+		case 6: return 'HeavyAttack';
+		case 7: return 'Bite';
+		case 8: return 'attack_light';
+		case 9: return 'attack_heavy';
+		case 10: return 'Taunt';
+		case 11: return 'Howl';
+		case 12: return 'Dodge';
+		case 13: return 'Hit';
+		case 14: return 'CombatTaunt';
+		case 15: return 'AttackBite';
+	}
+	return 'None';
+}
+
+// Fire one attack on the puppet using the selected recipe. Returns the force id
+// (or 0 for direct-event recipes that have no id; -1 = rejected).
+//
+// Attack recipes (dev cmd `atkmode|N`, console `puppetatk N`). VERIFIED 2026-10-24:
+// the engine accepts only ONE forced behaviour per actor — any attack forced while
+// the follow tree is in force returns -1, the same tree forced on a wolf with
+// nothing else forced returns a valid id. So the default is the swap:
+//   0  swap (DEFAULT, works): cancel follow → force CAIExecuteAttackAction inside
+//        CAICombatModeActionDecorator at BTAP_Emergency → re-force follow 1.5 s later
+//        (the wolf's own AI may flicker on in the gap)
+//   1  bare CAIExecuteAttackAction at BTAP_Emergency, stacked on follow   — rejected
+//   2  decorated at BTAP_AboveCombat, stacked                              — rejected
+//   3  direct behaviour-graph event 'Attack' (none of 16 guessed names exist on the wolf graph)
+//   4  decorated at BTAP_Emergency, stacked on follow                      — rejected
+@addMethod(r_MultiplayerClient)
+public function WO_PuppetForceAttack(npc : CNewNPC) : int
+{
+	var attack : CAIExecuteAttackAction;
+	var deco : CAICombatModeActionDecorator;
+	var ok : bool;
+
+	if(woPupAtkMode == 3)
+	{
+		// direct: what CBTTaskAttack does before its native base raises the anim event
+		npc.SetBehaviorVariable('AttackType', 0, true);
+		ok = npc.RaiseEvent('Attack');
+		if(ok) return 0;
+		return -1;
+	}
+
+	attack = new CAIExecuteAttackAction in npc;
+	attack.OnCreated();
+	attack.attackParameter = EAT_Attack1;
+
+	if(woPupAtkMode == 1)
+	{
+		return npc.ForceAIBehavior(attack, BTAP_Emergency);
+	}
+
+	deco = new CAICombatModeActionDecorator in npc;
+	deco.OnCreated();
+	deco.drawWeaponOnStart = false;
+	deco.changeBehaviorGraphOnStart = false;
+	deco.scriptedAction = attack;
+
+	if(woPupAtkMode == 2)
+	{
+		return npc.ForceAIBehavior(deco, BTAP_AboveCombat);
+	}
+	return npc.ForceAIBehavior(deco, BTAP_Emergency);
+}
+
+// Probe which candidate events the NPC's behaviour graph accepts (logged).
+@addMethod(r_MultiplayerClient)
+public function WO_PuppetProbeEvents(npc : CNewNPC)
+{
+	var i : int;
+	var accepted : string;
+	var n : name;
+
+	if(!npc) return;
+
+	for(i = 0; i < 16; i += 1)
+	{
+		n = WO_PuppetEventCandidate(i);
+		if(npc.RaiseEvent(n))
+		{
+			accepted += " " + NameToString(n);
+		}
+	}
+	WO_Dbg("Puppet: event probe on '" + npc.GetDisplayName() + "' accepted:" + accepted);
+	theGame.GetGuiManager().ShowNotification("event probe:" + accepted);
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_PuppetProbeFirst()
+{
+	var ents : array<CGameplayEntity>;
+	var npc : CNewNPC;
+	var i : int;
+
+	if(woPupNpc.Size() > 0)
+	{
+		WO_PuppetProbeEvents(woPupNpc[0]);
+		return;
+	}
+	FindGameplayEntitiesInSphere(ents, thePlayer.GetWorldPosition(), 30, 40, , FLAG_OnlyAliveActors);
+	for(i = 0; i < ents.Size(); i += 1)
+	{
+		npc = (CNewNPC)ents[i];
+		if(WO_IsNudgeableMonster(npc))
+		{
+			WO_PuppetProbeEvents(npc);
+			return;
+		}
+	}
+	WO_Dbg("Puppet: event probe found no puppet or hostile nearby");
+}
 
 // Script cannot build a `name` from a string, so goal tags come from a fixed pool.
 function WO_PuppetGoalTag(idx : int) : name
@@ -221,15 +355,78 @@ public function WO_PuppetAcquire(npc : CNewNPC, goalPos : Vector) : int
 	woPupForceId.PushBack(forceId);
 	woPupGoal.PushBack(goal);
 	woPupTagIdx.PushBack(tagIdx);
+	woPupAtkId.PushBack(-1);
+	woPupAtkStamp.PushBack(0);
 
 	WO_Dbg("Puppet: mode " + woPuppetMode + " acquired '" + npc.GetDisplayName() + "' forceId=" + forceId + " tag=" + tagIdx + " inCombat=" + WO_B(npc.IsInCombat()) + " (" + woPupNpc.Size() + " puppets)");
 	return woPupNpc.Size() - 1;
 }
 
-// Drive one puppet: keep its goal on the authority's reported position.
-// Called every 50 ms from the monsterSync tick for each matched copy.
+// Mirror the authority copy's coarse authState onto the puppet: face its heading when
+// not moving, and play one attack (the NPC's own attack set, via the forceable
+// action_attack tree) when the authority's copy is attacking. The attack is forced
+// above the follow tree and cancelled after ~1.5 s so following resumes.
 @addMethod(r_MultiplayerClient)
-public function WO_PuppetDrive(npc : CNewNPC, reportedPos : Vector)
+public function WO_PuppetMirrorState(slot : int, npc : CNewNPC, heading : float, authState : int)
+{
+	var now : float;
+	var cur : Vector;
+	var id : int;
+
+	now = theGame.GetEngineTimeAsSeconds();
+
+	// finish a running attack
+	if(woPupAtkId[slot] >= 0 && (now - woPupAtkStamp[slot]) > 1.5)
+	{
+		if(woPupAtkId[slot] != 999999)
+		{
+			npc.CancelAIBehavior(woPupAtkId[slot]);
+		}
+		woPupAtkId[slot] = -1;
+
+		if(woPupAtkMode == 0 && woPupForceId[slot] < 0)
+		{
+			// swap mode: give the follow tree back
+			woPupForceId[slot] = WO_PuppetForceTree(npc, WO_PuppetGoalTag(woPupTagIdx[slot]), woPupGoal[slot].GetWorldPosition());
+			WO_Dbg("Puppet: follow re-forced after attack, id=" + woPupForceId[slot]);
+		}
+	}
+
+	// facing: when the authority's copy is standing still, face where it faces
+	if(authState != 1 && woPupAtkId[slot] < 0)
+	{
+		cur = npc.GetWorldPosition();
+		npc.SetRotationTargetPos(cur + VecFromHeading(heading) * 3.0);
+	}
+
+	// attack edge: at most one forced attack per 1.5 s
+	if(authState == 2 && woPupAtkId[slot] < 0 && (now - woPupAtkStamp[slot]) > 1.5)
+	{
+		if(woPupAtkMode == 0)
+		{
+			// swap: drop the follow tree, force the attack alone, re-force follow after
+			npc.CancelAIBehavior(woPupForceId[slot]);
+			woPupForceId[slot] = -1;
+		}
+		id = WO_PuppetForceAttack(npc);
+		woPupAtkStamp[slot] = now;
+		if(id > 0)
+		{
+			woPupAtkId[slot] = id;   // forced tree: cancel after 1.5 s
+		}
+		else if(woPupAtkMode == 0)
+		{
+			woPupAtkId[slot] = 999999;   // attack rejected: still re-force follow after the window
+		}
+		woPupAttacks += 1;
+		WO_Dbg("Puppet: attack #" + woPupAttacks + " mode " + woPupAtkMode + " on '" + npc.GetDisplayName() + "' result=" + id + " heading=" + FloatToStringPrec(heading, 0));
+	}
+}
+
+// Drive one puppet: keep its goal on the authority's reported position and
+// mirror its authState. Called every 50 ms from the monsterSync tick per matched copy.
+@addMethod(r_MultiplayerClient)
+public function WO_PuppetDrive(npc : CNewNPC, reportedPos : Vector, heading : float, authState : int)
 {
 	var slot : int;
 	var cur : Vector;
@@ -243,6 +440,8 @@ public function WO_PuppetDrive(npc : CNewNPC, reportedPos : Vector)
 
 	slot = WO_PuppetAcquire(npc, goalPos);
 	if(slot < 0) return;
+
+	WO_PuppetMirrorState(slot, npc, heading, authState);
 
 	if(!woPupGoal[slot])
 	{
@@ -277,7 +476,7 @@ public function WO_PuppetDrive(npc : CNewNPC, reportedPos : Vector)
 
 	if((woPupGoalMoves % 40) == 1)
 	{
-		WO_Dbg("Puppet: mode " + woPuppetMode + " '" + npc.GetDisplayName() + "' goal -> (" + FloatToStringPrec(goalPos.X,1) + "," + FloatToStringPrec(goalPos.Y,1) + ") npc drift=" + FloatToStringPrec(VecDistance2D(cur, goalPos),1) + " inCombat=" + WO_B(npc.IsInCombat()) + " moving=" + WO_B(npc.IsMoving()) + " (" + woPupGoalMoves + " goal moves)");
+		WO_Dbg("Puppet: mode " + woPuppetMode + " '" + npc.GetDisplayName() + "' goal -> (" + FloatToStringPrec(goalPos.X,1) + "," + FloatToStringPrec(goalPos.Y,1) + ") npc drift=" + FloatToStringPrec(VecDistance2D(cur, goalPos),1) + " inCombat=" + WO_B(npc.IsInCombat()) + " moving=" + WO_B(npc.IsMoving()) + " authState=" + authState + " (" + woPupGoalMoves + " goal moves, " + woPupAttacks + " attacks)");
 	}
 }
 
@@ -292,6 +491,10 @@ public function WO_PuppetRelease(npc : CNewNPC)
 
 	if(npc)
 	{
+		if(woPupAtkId[slot] >= 0)
+		{
+			npc.CancelAIBehavior(woPupAtkId[slot]);
+		}
 		npc.CancelAIBehavior(woPupForceId[slot]);
 		WO_Dbg("Puppet: released '" + npc.GetDisplayName() + "'");
 	}
@@ -305,6 +508,8 @@ public function WO_PuppetRelease(npc : CNewNPC)
 	woPupForceId.EraseFast(slot);
 	woPupGoal.EraseFast(slot);
 	woPupTagIdx.EraseFast(slot);
+	woPupAtkId.EraseFast(slot);
+	woPupAtkStamp.EraseFast(slot);
 }
 
 @addMethod(r_MultiplayerClient)
@@ -354,6 +559,61 @@ exec function puppet(on : int)
 	if(client)
 	{
 		client.WO_SetPuppetEnabled(on != 0);
+	}
+}
+
+// Probe: force the current attack recipe on the nearest NON-puppeted hostile, to
+// separate "attack tree invalid" from "second forced behaviour rejected".
+@addMethod(r_MultiplayerClient)
+public function WO_PuppetAttackTest()
+{
+	var ents : array<CGameplayEntity>;
+	var npc : CNewNPC;
+	var i : int;
+	var id : int;
+
+	FindGameplayEntitiesInSphere(ents, thePlayer.GetWorldPosition(), 30, 40, , FLAG_OnlyAliveActors);
+	for(i = 0; i < ents.Size(); i += 1)
+	{
+		npc = (CNewNPC)ents[i];
+		if(WO_IsNudgeableMonster(npc) && !WO_IsPuppet(npc))
+		{
+			id = WO_PuppetForceAttack(npc);
+			WO_Dbg("Puppet: atktest mode " + woPupAtkMode + " on non-puppet '" + npc.GetDisplayName() + "' inCombat=" + WO_B(npc.IsInCombat()) + " result=" + id);
+			theGame.GetGuiManager().ShowNotification("atktest result " + id);
+			return;
+		}
+	}
+	WO_Dbg("Puppet: atktest found no non-puppet hostile within 30 m");
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_SetPuppetAtkMode(mode : int)
+{
+	if(mode < 0) mode = 0;
+	if(mode > 4) mode = 4;
+	woPupAtkMode = mode;
+	WO_Dbg("Puppet: attack mode set to " + mode);
+	theGame.GetGuiManager().ShowNotification("puppet attack mode " + mode);
+}
+
+exec function puppetatk(mode : int)
+{
+	var client : r_MultiplayerClient;
+	client = theGame.r_getMultiplayerClient();
+	if(client)
+	{
+		client.WO_SetPuppetAtkMode(mode);
+	}
+}
+
+exec function evtprobe()
+{
+	var client : r_MultiplayerClient;
+	client = theGame.r_getMultiplayerClient();
+	if(client)
+	{
+		client.WO_PuppetProbeFirst();
 	}
 }
 

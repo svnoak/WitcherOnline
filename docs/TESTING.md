@@ -140,9 +140,16 @@ unmistakable on screen.
    breaks off, runs 15 m to your side with a normal run animation and holds that offset as
    you walk; the other wolf keeps fighting you. Sprinting away can outrun the 25 m match
    radius → `released` then re-`acquired` when it catches up (expected).
-4. Hit the puppet: damage sync still mirrors (`ApplySyncedDamage`), kill sync still kills it.
-5. `stopmon` → within 2 s `Puppet: released 'Wolf'` and it resumes attacking you.
-6. `cmd puppet 0` releases everything at once; `cmd puppetmode N` switches recipe (releases all).
+4. **State mirroring**: `monstate 2` → log `Puppet: attack #N mode 0 … result=<id>` and
+   `follow re-forced after attack` every ~1.5 s; the puppet bites the air in place (verified
+   2026-10-24; no target, nothing is hit). `monstate 0` stops it. A real authority sends state 2
+   while its copy's `IsAttacking()` is true. `monheading 90` should turn the idle puppet to face
+   east — not yet confirmed by eye. `cmd atktest` forces the attack on a non-puppet wolf
+   (expect a valid id); `cmd evtprobe` lists which guessed behaviour events the wolf accepts
+   (currently none).
+5. Hit the puppet: damage sync still mirrors (`ApplySyncedDamage`), kill sync still kills it.
+6. `stopmon` → within 2 s `Puppet: released 'Wolf'` and it resumes attacking you.
+7. `cmd puppet 0` releases everything at once; `cmd puppetmode N` switches recipe (releases all).
    Known non-working recipes, kept for reference: bare follow tree at `BTAP_Emergency`
    (accepted, ignored); script-issued `ActionMoveToAsync` (rejected on NPCs).
 

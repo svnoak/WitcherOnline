@@ -150,7 +150,7 @@ public function WO_RunDevCmd(cmd : string)
 		target.X += WO_DevArgFloat(args, 0, 0);
 		target.Y += WO_DevArgFloat(args, 1, 0);
 		WO_ResetNudgeClaims();
-		WO_RecordMonsterTarget("none", target, true);
+		WO_RecordMonsterTarget("none", target, 0, 0, true);
 	}
 	else if(verb == "puppet")
 	{
@@ -161,6 +161,21 @@ public function WO_RunDevCmd(cmd : string)
 	{
 		// puppetmode|<0-4> — which forced-tree recipe the puppet uses (see monsterPuppet.ws)
 		WO_SetPuppetMode(WO_DevArgInt(args, 0, 0));
+	}
+	else if(verb == "atkmode")
+	{
+		// atkmode|<0-3> — which attack recipe the puppet uses when the authority attacks
+		WO_SetPuppetAtkMode(WO_DevArgInt(args, 0, 0));
+	}
+	else if(verb == "evtprobe")
+	{
+		// evtprobe — log which candidate behaviour events the first puppet / nearest hostile accepts
+		WO_PuppetProbeFirst();
+	}
+	else if(verb == "atktest")
+	{
+		// atktest — force the current attack recipe on the nearest non-puppeted hostile
+		WO_PuppetAttackTest();
 	}
 	else if(verb == "killnearest")
 	{

@@ -5,7 +5,7 @@ Read before touching scripts, the wire, or NPC AI. Newest at the bottom of each 
 
 ## WitcherScript compiler (Remastered 5.01)
 
-- `map`, `hint`, `def` are reserved words. Rename variables/params.
+- `map`, `hint`, `def`, `state` are reserved words. Rename variables/params.
 - A string literal cannot end in a backslash (`"…\"` escapes the quote → "New line in
   constant"). For resource paths, put a placeholder in the middle and `StrReplace` it.
 - You cannot read a struct member off a call result: `npc.GetWorldPosition().X` fails
@@ -57,6 +57,14 @@ Read before touching scripts, the wire, or NPC AI. Newest at the bottom of each 
   otherwise). The recipe that works on arbitrary NPCs is vanilla's `shootTest`:
   wrap the action in `CAICombatModeActionDecorator` and force at `BTAP_AboveCombat`.
   Set `params` after `OnCreated()`, then `OnManualRuntimeCreation()`.
+- **One forced behaviour per actor.** With the follow tree in force, every attack forced on
+  top returns -1 at any priority; the same `CAIExecuteAttackAction` (decorated, Emergency)
+  forced on a wolf with nothing else forced returns a valid id. To play an attack on a
+  puppet: cancel follow → force attack → re-force follow ~1.5 s later (swap). The wolf's
+  own AI can flicker on in the gap. `CAIExecuteAttackAction` plays the NPC's own attack
+  set without a target — generic across creatures, no per-skeleton animation names.
+- Behaviour-graph event names are per creature and not guessable: `RaiseEvent` returned
+  false for 16 plausible attack/taunt names on the wolf graph (probe: `cmd evtprobe`).
 - Forced trees target entities **by tag**. The mod's `fx_ent.w2ent` (DLC) loads fine
   in Remastered and works as an invisible goal marker; `theGame.CreateEntity(…, tags)`
   plus an explicit `AddTag` is what `r4Player` does.
