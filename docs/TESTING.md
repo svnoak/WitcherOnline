@@ -200,6 +200,27 @@ Not covered yet: relaying a bite on the ghost to the friend's game (needs a wire
 gating on authority (today any game with the toggle on links its local wolves), and the
 dismount path in `remotePlayer.ws`, which re-hides the ghost until the next respawn.
 
+### Hit relay checklist (`hitRelay.ws`, UPDATE4 fields 29–35)
+
+Run 2026-10-24: steps 2 and 3 passed (bites relayed in ~130 ms; `hitme 150` → vitality
+2228 → 2039). Step 4 (dodge) not yet run.
+
+A monster hit on a party member's ghost is relayed to that member, whose game applies
+it from its own copy of the monster. Filter the log on `HitRelay:`.
+
+1. **Compile**: launch; `hitRelay.ws` must compile.
+2. **Send side** (your game → bot): `cmd aggro 3`, `spawn wolf 2 8`. Each bite on the
+   bot's ghost logs `HitRelay: 'Wolf' hit ghost of 'AAABot' types=4:… -> queued` (codes in
+   PROTOCOL.md), and the bot logs `HIT on my ghost #N from Kim: types=…`. No lines at all
+   means the engine never processes a hit on the invulnerable ghost.
+3. **Receive side** (bot → your game): with a hostile near you, `hitme 150` → your game
+   logs `HitRelay: #N from AAABot 'Wolf' types=1:150.0 vitality A -> B` and you take a
+   light hit. `-> NO local attacker` means no eligible hostile within 15 m of you.
+4. **Local defence**: `hitme 150` while dodging → `-> DODGED locally`, no damage.
+5. **Beasts count now**: your own sword hits on wolves are sent to the party
+   (`WO_IsNudgeableMonster` instead of `IsMonster()`); with the bot in party the bot's
+   log shows nothing new (it does not parse damage), so check the next two-machine test.
+
 ## What is deliberately NOT tested
 
 - WitcherScript logic beyond "does it compile + does the smoke loop behave" — no unit

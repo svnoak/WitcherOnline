@@ -4622,6 +4622,7 @@ statemachine class r_MultiplayerClient
         //   27/28  dev command channel (devCmd.ws, test tooling)
         //   29+    monster position block (monsterSync.ws)
         WO_HandleDevCmd(gp);
+        WO_HandlePlayerHit(gp);   // hitRelay.ws, fields 29-35
         WO_HandleRemoteMonsters(gp);
 
         p = hm_getRemotePlayer(playersByServerId, serverPlayerId);
@@ -6590,6 +6591,9 @@ statemachine class r_MultiplayerClient
 
         // dev command channel (devCmd.ws): a real client never issues commands.
         list += "0 none";
+
+        // hit relay (hitRelay.ws): a monster here hit a party ghost -> fields 29-35
+        list += " " + WO_GatherPlayerHit();
 
         // monster position nudge (see monsterSync.ws): slide targeted copies
         // on this 50 ms tick, then append our own report " count hint x y z ..."

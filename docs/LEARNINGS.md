@@ -87,6 +87,8 @@ Read before touching scripts, the wire, or NPC AI. Newest at the bottom of each 
 
 ## Process
 
+- `W3DamageAction.DealsAnyDamage()` reads `processedDmg`, which is 0 until the processor has
+  run: useless as a filter at the start of `ProcessAction`. Use `GetDamageValueTotal()`.
 - In-game notifications are a terrible debug channel (queued, lag under load, hid a
   real result). `WO_Dbg` → `WitcherOnline.log`, and tail that.
 - One tool per claim: the log said "move REJECTED" while the eye said "wolf followed me

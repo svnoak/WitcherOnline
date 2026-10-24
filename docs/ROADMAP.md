@@ -87,18 +87,24 @@ What the original plan asked for, and what we actually did:
    **Verified in-engine 2026-10-24:** a bot hit moved a wolf from the player to the ghost
    (1352 vs 1476, switch within 35 ms); the player's hit on that wolf won 1557 vs 1547,
    released the force, and native selection put it back on the player 1.4 s later.
-   Next: hit relay (wire field) so a bite on the ghost damages the friend, then
-   authority gating.
+   **Hit relay verified 2026-10-24** (`hitRelay.ws`, UPDATE4 fields 29–35):
+   a monster hit on a party ghost is sent to that member with raw damage per type; their
+   game applies it from its own copy of the attacker, so their armour decides, and drops
+   it if they are dodging (dodge drop not yet tested). Wolf bites on the bot's ghost
+   reached the bot ~130 ms later (rending 138–165 raw); a bot `hitme 150` cost the player
+   189 vitality via their own wolf. Our own hits/kills are now sent for every hostile creature
+   (attitude rule), not only `IsMonster()`, so wolves count.
+   Next: authority gating. Today the authority is only used by the rung-3/4 monster
+   block: the lexicographically smallest username in the party (`WO_MonsterAuthority`).
+   Aggro and hit relay still run on every game with the toggle on.
 5. **Release hygiene:** `WO_DevCommandsEnabled()` → false, strip per-event `WO_Dbg`,
    decide whether the bot stays in the repo.
 6. **Selective spawn suppression** (hard problem #1) only once 1–4 hold up with a friend.
 
 ### Smaller TODOs
 
-- `killSync.ws` records our own kills/damage only when `IsMonster()`, which is false for
-  wolves (`MC_Beast`), so our hits on wolves are never sent to the party. Use the attitude
-  rule (`WO_IsNudgeableMonster`) instead. Matters for the hit relay and for aggro on the
-  friend's side.
+- ~~`killSync.ws` sent our kills/damage only for `IsMonster()`~~ — fixed 2026-10-24: now
+  the attitude rule (`WO_IsNudgeableMonster`), evaluated before the wrapped event.
 
 - Kill/damage seq baseline swallows a sender's first non-zero event; bots should idle at
   0 (dev channel already does). Consider aligning kill/dmg with the dev-channel rule.

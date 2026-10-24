@@ -69,6 +69,11 @@ public class WOTestBot
 
     // Monster-position block: "count (hint x y z)*". Default: none.
     private static volatile String monsterFields = "0";
+    // Hit relay (hitRelay.ws), UPDATE4 fields 29-35: seq to types hint x y z.
+    // `hitme <amount>` makes the bot claim a monster hit the followed player's ghost.
+    private static volatile String hitFields = "0\tnone\tnone\tnone\t0\t0\t0";
+    private static final AtomicInteger hitSeq = new AtomicInteger(0);
+    private static int lastHitSeqSeen = -1;
     private static volatile double monOffX = 5.0, monOffY = 0.0;
     private static volatile String monHint = "none";
     private static volatile boolean reportMonster = false;
@@ -253,6 +258,21 @@ public class WOTestBot
                     break;
                 }
 
+                case "hitme":
+                {
+                    // hitme <amount> — relay a physical hit (type code 1) on the followed
+                    // player from the nearest monster to their position.
+                    if (!hasPos) { log("no position known yet"); break; }
+                    double amount = parts.length > 1 ? Double.parseDouble(parts[1]) : 100.0;
+                    int seq = hitSeq.incrementAndGet();
+                    synchronized (posLock)
+                    {
+                        hitFields = seq + "\t" + followName + "\t1:" + amount + "\tnone\t" + px + "\t" + py + "\t" + pz;
+                    }
+                    log("hit relay #" + seq + " -> " + followName + " physical " + amount);
+                    break;
+                }
+
                 case "gear":
                     // gear on|off — copy the followed player's equipment so the ghost is visible (default on)
                     mirrorGear = parts.length < 2 || parts[1].equalsIgnoreCase("on");
@@ -318,7 +338,7 @@ public class WOTestBot
                     break;
 
                 case "help":
-                    log("commands: follow <name> | offset <x> <y> | gear on/off | party <name> | kill | dmg <amount> | killin <sec> | dmgin <sec> <amount> | assist on/off [amount] | spawnmon [hint] [offX] [offY] [state] [heading] | monstate <0|1|2> | monheading <deg> | stopmon | spawn [template] [count] [dist] | cmd <verb> [args...] | log on/off | status | quit");
+                    log("commands: follow <name> | offset <x> <y> | gear on/off | hitme <amount> | party <name> | kill | dmg <amount> | killin <sec> | dmgin <sec> <amount> | assist on/off [amount] | spawnmon [hint] [offX] [offY] [state] [heading] | monstate <0|1|2> | monheading <deg> | stopmon | spawn [template] [count] [dist] | cmd <verb> [args...] | log on/off | status | quit");
                     log("dev verbs (devCmd.ws): spawn|template|count|dist, dbg|text, nudgetest|offX|offY, killnearest|hint, dmgnearest|amount|hint, puppet|0/1, puppetmode|0-4");
                     break;
 
@@ -366,6 +386,23 @@ public class WOTestBot
                 if ((opcode.equals("UPDATE1A") || opcode.equals("UPDATE1B")) && username.equals(followName) && parts.length >= 5)
                 {
                     captureGear(opcode, parts);
+                }
+
+                // Hit relay aimed at us: UPDATE4 logical field k sits at parts[3 + k].
+                if (opcode.equals("UPDATE4") && parts.length >= 39)
+                {
+                    try
+                    {
+                        int seq = Integer.parseInt(parts[32]);
+                        if (seq != lastHitSeqSeen)
+                        {
+                            boolean first = lastHitSeqSeen < 0;
+                            lastHitSeqSeen = seq;
+                            if (!first && seq > 0 && parts[33].equals(botName))
+                                log("HIT on my ghost #" + seq + " from " + username + ": types=" + parts[34] + " by " + parts[35]);
+                        }
+                    }
+                    catch (NumberFormatException ignored) { }
                 }
 
                 if (opcode.equals("UPDATE1A") && username.equals(followName) && parts.length >= 16)
@@ -572,6 +609,7 @@ public class WOTestBot
                                 + killFields + "\t"
                                 + dmgFields + "\t"
                                 + devSeq + "\t" + devCmd + "\t"
+                                + hitFields + "\t"
                                 + monsterFields;
                     }
                 }

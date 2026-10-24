@@ -168,7 +168,7 @@ public function WO_HandleRemoteMonsters(gp : r_RemotePlayer)
 		return;
 	}
 
-	count = WO_Int(29);
+	count = WO_Int(36);   // after the hit-relay fields 29-35
 	if(count <= 0)
 	{
 		return;
@@ -212,7 +212,7 @@ public function WO_HandleRemoteMonsters(gp : r_RemotePlayer)
 
 	for(k = 0; k < count; k += 1)
 	{
-		base = 30 + k * 6;
+		base = 37 + k * 6;
 
 		nameHint = WO_Str(base);
 		reportedPos.X = WO_Float(base + 1);

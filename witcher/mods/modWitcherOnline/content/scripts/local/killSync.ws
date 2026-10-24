@@ -7,7 +7,8 @@
 //
 // Scope and safety:
 // - Party members only (same party leader), same area only.
-// - Monsters only (IsMonster), never quest NPCs or humans.
+// - Hostile, unprotected creatures only (WO_IsNudgeableMonster: attitude-based, so beasts
+//   and bandits count; neutral NPCs, quest-immortals and fistfight opponents never do).
 // - Never ignores immortality/quest protection (Kill with ignoreImmortality=false).
 // - Toggle: Mods settings -> "Sync Party Monster Kills".
 
@@ -439,15 +440,34 @@ public function WO_HandleRemoteDamage(gp : r_RemotePlayer, dmgSeq : int, dmgHint
 @addField(r_MultiplayerClient)
 var woWarnedNoGp : bool;
 
-// Record monster kills made by the local player.
+// Which of our hits/kills are sent to the party: any creature that is hostile to
+// the player and not protected (WO_IsNudgeableMonster: attitude-based, so beasts
+// such as wolves count, bandits count, neutral townsfolk / quest-immortals and
+// fistfight opponents do not). The receiving side applies the same rule.
+// Evaluated BEFORE the wrapped event runs: after a killing blow IsAlive() is false.
+function WO_ShouldSyncHitOn(npc : CNewNPC) : bool
+{
+	var client : r_MultiplayerClient;
+
+	if(!npc || !thePlayer) return false;
+	client = theGame.r_getMultiplayerClient();
+	if(!client) return false;
+	if(client.woApplyingSyncedDamage) return false;
+	return client.WO_IsNudgeableMonster(npc);
+}
+
+// Record kills made by the local player.
 @wrapMethod(CNewNPC)
 function OnDeath( damageAction : W3DamageAction )
 {
 	var attackerActor : CActor;
+	var eligible : bool;
+
+	eligible = WO_ShouldSyncHitOn(this);
 
 	wrappedMethod(damageAction);
 
-	if(damageAction && thePlayer && !this.HasTag('MPEntity') && this.IsMonster() && !theGame.r_getMultiplayerClient().woApplyingSyncedDamage)
+	if(damageAction && eligible)
 	{
 		attackerActor = (CActor)damageAction.attacker;
 
@@ -458,16 +478,19 @@ function OnDeath( damageAction : W3DamageAction )
 	}
 }
 
-// Record damage the local player deals to monsters (post-mitigation values).
+// Record damage the local player deals (post-mitigation values).
 @wrapMethod(CNewNPC)
 function OnTakeDamage( action : W3DamageAction )
 {
 	var attackerActor : CActor;
 	var total : float;
+	var eligible : bool;
+
+	eligible = WO_ShouldSyncHitOn(this);
 
 	wrappedMethod(action);
 
-	if(action && thePlayer && !this.HasTag('MPEntity') && this.IsMonster() && !theGame.r_getMultiplayerClient().woApplyingSyncedDamage)
+	if(action && eligible)
 	{
 		attackerActor = (CActor)action.attacker;
 
@@ -479,16 +502,9 @@ function OnTakeDamage( action : W3DamageAction )
 			{
 				theGame.r_getMultiplayerClient().WO_RecordMonsterDamage(this, total);
 			}
-		}
-	}
 
-	// sharedAggro.ws (mode 1): our own hit re-evaluates the target, same as a
-	// friend's synced hit. Not gated on IsMonster(): wolves are MC_Beast.
-	if(action && thePlayer && !this.HasTag('MPEntity') && !theGame.r_getMultiplayerClient().woApplyingSyncedDamage)
-	{
-		attackerActor = (CActor)action.attacker;
-		if(attackerActor == thePlayer)
-		{
+			// sharedAggro.ws (mode 1): our own hit re-evaluates the target, same as
+			// a friend's synced hit.
 			theGame.r_getMultiplayerClient().WO_AggroReevalOnHit(this, thePlayer);
 		}
 	}
