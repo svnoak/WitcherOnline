@@ -264,7 +264,9 @@ a waypoint 20 m east; `questme Q001~Find~Yennefer …` gave `yes, active` (so
    shows "You don't have this quest".
 
 Run 2026-10-24: steps 1–3 passed; the quests appeared and tracking worked. Not shown yet:
-objectives (the payload carries titles only). Category position not yet reported.
+objectives (the payload carries titles only). The menu honours `originalCat`: "Party quests"
+landed right below Completed, "AAABot's quests" below it; tracking your own Lilac and
+Gooseberries also highlights its Party quests entry.
 
 ## What is deliberately NOT tested
 
