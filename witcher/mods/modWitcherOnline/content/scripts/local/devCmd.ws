@@ -152,6 +152,11 @@ public function WO_RunDevCmd(cmd : string)
 		WO_ResetNudgeClaims();
 		WO_RecordMonsterTarget("none", target, true);
 	}
+	else if(verb == "puppet")
+	{
+		// puppet|<0/1> — rung-4 monster puppeting on/off (monsterPuppet.ws)
+		WO_SetPuppetEnabled(WO_DevArgInt(args, 0, 0) != 0);
+	}
 	else if(verb == "killnearest")
 	{
 		// killnearest|<hint=""> — through the kill-sync receive path at the player

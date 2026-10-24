@@ -402,9 +402,18 @@ public function WO_TickMonsterNudge()
 
 		if(!WO_IsNudgeableMonster(npc) || (now - woMonTgtStamp[i]) > maxAge)
 		{
+			WO_PuppetRelease(npc);   // rung-4 hook (monsterPuppet.ws): no-op unless puppeted
 			woMonTgtNpc.EraseFast(i);
 			woMonTgtPos.EraseFast(i);
 			woMonTgtStamp.EraseFast(i);
+			continue;
+		}
+
+		// rung-4 hook (monsterPuppet.ws): when puppeting is on, matched copies are
+		// driven by movement actions instead of drifted — engaged or not.
+		if(woPuppetEnabled)
+		{
+			WO_PuppetDrive(npc, woMonTgtPos[i]);
 			continue;
 		}
 
