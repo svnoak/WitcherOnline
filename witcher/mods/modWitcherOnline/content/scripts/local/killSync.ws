@@ -178,6 +178,7 @@ public function WO_FindSyncTarget(syncPos : Vector, nameHint : string) : CNewNPC
 public function WO_ApplySyncedKill(killPos : Vector, nameHint : string)
 {
 	var best : CNewNPC;
+	var xpBefore : int;
 
 	best = WO_FindSyncTarget(killPos, nameHint);
 
@@ -185,7 +186,16 @@ public function WO_ApplySyncedKill(killPos : Vector, nameHint : string)
 	{
 		// Debug feedback while the feature stabilizes.
 		theGame.GetGuiManager().ShowNotification("Sync kill: " + best.GetDisplayName());
+
+		// Guarded like synced damage: Kill() passes thePlayer as attacker, so without
+		// the flag our OnDeath hook took this for our own kill and reported it back,
+		// and the sender then killed the next matching monster: a kill cascade.
+		// thePlayer as attacker is also what makes vanilla grant the kill XP.
+		xpBefore = WO_TotalExp();
+		woApplyingSyncedDamage = true;
 		best.Kill('WO_KillSync', false, thePlayer);
+		woApplyingSyncedDamage = false;
+		WO_Dbg("KillSync: applied mirrored kill on '" + best.GetDisplayName() + "' xp " + xpBefore + " -> " + WO_TotalExp());
 	}
 	else
 	{
@@ -543,4 +553,14 @@ exec function testkillsync()
 exec function testdmgsync(amount : float)
 {
 	theGame.r_getMultiplayerClient().WO_ApplySyncedDamage(thePlayer.GetWorldPosition(), "", amount);
+}
+
+// Total experience points earned (diagnostic for shared kill XP).
+function WO_TotalExp() : int
+{
+	var w : W3PlayerWitcher;
+
+	w = GetWitcherPlayer();
+	if(!w || !w.levelManager) return -1;
+	return w.levelManager.GetPointsTotal(EExperiencePoint);
 }

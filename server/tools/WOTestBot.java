@@ -69,11 +69,93 @@ public class WOTestBot
 
     // Monster-position block: "count (hint x y z)*". Default: none.
     private static volatile String monsterFields = "0";
-    // Hit relay (hitRelay.ws), UPDATE4 fields 29-35: seq to types hint x y z.
-    // `hitme <amount>` makes the bot claim a monster hit the followed player's ghost.
-    private static volatile String hitFields = "0\tnone\tnone\tnone\t0\t0\t0";
-    private static final AtomicInteger hitSeq = new AtomicInteger(0);
-    private static int lastHitSeqSeen = -1;
+    // Reliable event channel (eventChannel.ws), UPDATE4 fields 29-33:
+    // epoch seq type payload ack. The bot keeps a queue, repeats its oldest event until
+    // the followed player acks it (or 5 s pass), and acks the player's events.
+    // `hitme <amount>` queues a "hit" event: a monster hit the followed player's ghost.
+    private static final Object evLock = new Object();
+    private static final int evEpoch = 1 + (int) ((System.currentTimeMillis() / 1000L) % 999_999L);
+    private static int evNextSeq = 0;
+    private static final java.util.ArrayDeque<String[]> evQueue = new java.util.ArrayDeque<>(); // {seq, type, payload}
+    private static long evHeadFirstSent = 0;
+    private static int evAckedByPeer = 0;     // highest of our seqs the followed player acked
+    private static int peerEpoch = -1;        // followed player's epoch, -1 = not seen
+    private static int peerLastApplied = 0;   // highest of their seqs we applied (= our ack)
+
+    private static String eventFields()
+    {
+        synchronized (evLock)
+        {
+            long now = System.currentTimeMillis();
+            while (!evQueue.isEmpty())
+            {
+                int headSeq = Integer.parseInt(evQueue.peekFirst()[0]);
+                if (evHeadFirstSent != 0 && evAckedByPeer >= headSeq)
+                {
+                    log("event #" + headSeq + " acked by " + followName);
+                    evQueue.pollFirst();
+                    evHeadFirstSent = 0;
+                }
+                else if (evHeadFirstSent != 0 && now - evHeadFirstSent > 5000)
+                {
+                    log("event #" + headSeq + " given up (no ack in 5 s)");
+                    evQueue.pollFirst();
+                    evHeadFirstSent = 0;
+                }
+                else break;
+            }
+            String head = "0\tnone\tnone";
+            if (!evQueue.isEmpty())
+            {
+                String[] e = evQueue.peekFirst();
+                if (evHeadFirstSent == 0) evHeadFirstSent = now;
+                head = e[0] + "\t" + e[1] + "\t" + e[2];
+            }
+            String ack = peerEpoch > 0 ? (followName + ":" + peerEpoch + ":" + peerLastApplied) : "none";
+            return evEpoch + "\t" + head + "\t" + ack;
+        }
+    }
+
+    private static void queueEvent(String type, String payload)
+    {
+        synchronized (evLock)
+        {
+            evNextSeq++;
+            evQueue.addLast(new String[] { String.valueOf(evNextSeq), type, payload });
+            log("event #" + evNextSeq + " queued: " + type + " " + payload);
+        }
+    }
+
+    // parts[] of an UPDATE4 from the followed player; logical field k is parts[3 + k].
+    private static void readEvents(String username, String botName, String[] parts)
+    {
+        synchronized (evLock)
+        {
+            for (String entry : parts[36].split("/"))
+            {
+                String[] a = entry.split(":");
+                if (a.length == 3 && a[0].equals(botName) && a[1].equals(String.valueOf(evEpoch)))
+                    evAckedByPeer = Math.max(evAckedByPeer, Integer.parseInt(a[2]));
+            }
+            int epoch = Integer.parseInt(parts[32]);
+            int seq = Integer.parseInt(parts[33]);
+            if (epoch <= 0) return;
+            if (epoch != peerEpoch)
+            {
+                if (peerEpoch > 0) log(username + " restarted (event epoch " + peerEpoch + " -> " + epoch + ")");
+                peerEpoch = epoch;
+                peerLastApplied = seq > 0 ? seq - 1 : 0;
+            }
+            if (seq <= 0 || seq <= peerLastApplied) return;
+            if (seq > peerLastApplied + 1) log("event gap from " + username + ": " + peerLastApplied + " -> " + seq);
+            peerLastApplied = seq;
+            String type = parts[34], payload = parts[35];
+            if (type.equals("hit") && payload.startsWith(botName + "|"))
+                log("HIT on my ghost (event #" + seq + " from " + username + "): " + payload.substring(botName.length() + 1));
+            else
+                log("EVENT #" + seq + " from " + username + ": " + type + " " + payload);
+        }
+    }
     private static int lastKillSeqSeen = -1;
     private static int lastDmgSeqSeen = -1;
     private static volatile double monOffX = 5.0, monOffY = 0.0;
@@ -266,12 +348,12 @@ public class WOTestBot
                     // player from the nearest monster to their position.
                     if (!hasPos) { log("no position known yet"); break; }
                     double amount = parts.length > 1 ? Double.parseDouble(parts[1]) : 100.0;
-                    int seq = hitSeq.incrementAndGet();
+                    String payload;
                     synchronized (posLock)
                     {
-                        hitFields = seq + "\t" + followName + "\t1:" + amount + "\tnone\t" + px + "\t" + py + "\t" + pz;
+                        payload = followName + "|1:" + amount + "|none|" + px + "|" + py + "|" + pz;
                     }
-                    log("hit relay #" + seq + " -> " + followName + " physical " + amount);
+                    queueEvent("hit", payload);
                     break;
                 }
 
@@ -416,20 +498,10 @@ public class WOTestBot
                     catch (NumberFormatException ignored) { }
                 }
 
-                // Hit relay aimed at us: UPDATE4 logical field k sits at parts[3 + k].
-                if (opcode.equals("UPDATE4") && parts.length >= 39)
+                // Reliable event channel: UPDATE4 fields 29-33 = parts[32..36].
+                if (opcode.equals("UPDATE4") && username.equals(followName) && parts.length >= 37)
                 {
-                    try
-                    {
-                        int seq = Integer.parseInt(parts[32]);
-                        if (seq != lastHitSeqSeen)
-                        {
-                            boolean first = lastHitSeqSeen < 0;
-                            lastHitSeqSeen = seq;
-                            if (!first && seq > 0 && parts[33].equals(botName))
-                                log("HIT on my ghost #" + seq + " from " + username + ": types=" + parts[34] + " by " + parts[35]);
-                        }
-                    }
+                    try { readEvents(username, botName, parts); }
                     catch (NumberFormatException ignored) { }
                 }
 
@@ -637,7 +709,7 @@ public class WOTestBot
                                 + killFields + "\t"
                                 + dmgFields + "\t"
                                 + devSeq + "\t" + devCmd + "\t"
-                                + hitFields + "\t"
+                                + eventFields() + "\t"
                                 + monsterFields;
                     }
                 }

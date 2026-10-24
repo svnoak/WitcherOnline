@@ -5,7 +5,8 @@ Read before touching scripts, the wire, or NPC AI. Newest at the bottom of each 
 
 ## WitcherScript compiler (Remastered 5.01)
 
-- `map`, `hint`, `def`, `state` are reserved words. Rename variables/params.
+- `map`, `hint`, `def`, `state`, `entry` (entry functions), `out` (parameter modifier) are
+  reserved words. Rename variables/params.
 - A string literal cannot end in a backslash (`"…\"` escapes the quote → "New line in
   constant"). For resource paths, put a placeholder in the middle and `StrReplace` it.
 - You cannot read a struct member off a call result: `npc.GetWorldPosition().X` fails

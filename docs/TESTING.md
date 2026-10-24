@@ -200,7 +200,14 @@ Not covered yet: relaying a bite on the ghost to the friend's game (needs a wire
 gating on authority (today any game with the toggle on links its local wolves), and the
 dismount path in `remotePlayer.ws`, which re-hides the ghost until the next respawn.
 
-### Hit relay checklist (`hitRelay.ws`, UPDATE4 fields 29–35)
+### Hit relay and event channel checklist (`hitRelay.ws`, `eventChannel.ws`, UPDATE4 fields 29–33)
+
+Run 2026-10-24 on the event channel: three back-to-back `hitme` events from the bot were
+applied once each, in order, and acked (~330 ms each, bounded by the bot's 250 ms send
+rate); three wolf bites on the bot's ghost reached it ~30 ms after the bite, no gaps.
+Mirrored kills (`kill` from the bot) log `KillSync: we killed … -> 0` and send nothing
+back (the cascade fix), and award XP (`xp 698 -> 700`). Dodge grace window (200 ms after
+a roll) is in but not separately tested.
 
 Run 2026-10-24: steps 2 and 3 passed (bites relayed in ~130 ms; `hitme 150` → vitality
 2228 → 2039). Step 4 passed: of ten `hitme 10` while rolling on and off, six logged
@@ -211,8 +218,8 @@ it from its own copy of the monster. Filter the log on `HitRelay:`.
 
 1. **Compile**: launch; `hitRelay.ws` must compile.
 2. **Send side** (your game → bot): `cmd aggro 3`, `spawn wolf 2 8`. Each bite on the
-   bot's ghost logs `HitRelay: 'Wolf' hit ghost of 'AAABot' types=4:… -> queued` (codes in
-   PROTOCOL.md), and the bot logs `HIT on my ghost #N from Kim: types=…`. No lines at all
+   bot's ghost logs `HitRelay: 'Wolf' hit ghost of 'AAABot' types=6:… -> event #N` (codes in
+   PROTOCOL.md), and the bot logs `HIT on my ghost (event #N from Kim): …`. No lines at all
    means the engine never processes a hit on the invulnerable ghost.
 3. **Receive side** (bot → your game): with a hostile near you, `hitme 150` → your game
    logs `HitRelay: #N from AAABot 'Wolf' types=1:150.0 vitality A -> B` and you take a

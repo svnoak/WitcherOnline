@@ -7,42 +7,17 @@
 //
 // Sender: a wrap on W3DamageManagerProcessor.ProcessAction sees the action before
 // any mitigation. If the victim is a party ghost and the attacker is an eligible
-// hostile (WO_IsNudgeableMonster), the raw damage per type is queued and sent on
-// UPDATE4 fields 29-35 (see PROTOCOL.md), one event per packet.
+// hostile (WO_IsNudgeableMonster), the raw damage per type goes out as a reliable
+// "hit" event (eventChannel.ws). Payload: to|types|hint|x|y|z.
 //
 // Receiver: if the event names us, we find our own copy of the attacker (nearest
 // eligible hostile to the reported position, WO_FindSyncTarget) and apply the
 // same raw damage types from that copy to thePlayer. Our armour, resistances and
 // the copy's attack power then apply exactly as for a local hit. Defence is local:
-// if we are dodging at that moment, the hit is dropped.
+// a hit is dropped while we roll, or within 200 ms after a roll ends.
 //
 // Damage types travel as "code:value/code:value" (no spaces on the wire). Script
 // cannot build a `name` from a string, so codes map to theGame.params constants.
-
-@addField(r_MultiplayerClient)
-var woPHitQTo : array<string>;
-@addField(r_MultiplayerClient)
-var woPHitQTypes : array<string>;
-@addField(r_MultiplayerClient)
-var woPHitQHint : array<string>;
-@addField(r_MultiplayerClient)
-var woPHitQPos : array<Vector>;
-
-@addField(r_MultiplayerClient)
-var woPHitSeq : int;
-@addField(r_MultiplayerClient)
-var woPHitOutTo : string;
-@addField(r_MultiplayerClient)
-var woPHitOutTypes : string;
-@addField(r_MultiplayerClient)
-var woPHitOutHint : string;
-@addField(r_MultiplayerClient)
-var woPHitOutPos : Vector;
-
-@addField(r_RemotePlayer)
-var woPHitSeqSeen : bool;
-@addField(r_RemotePlayer)
-var woPHitSeqApplied : int;
 
 // --- damage type codes (wire) ---
 
@@ -107,6 +82,9 @@ public function WO_OnGhostHit(act : W3DamageAction)
 	var members : array<r_RemotePlayer>;
 	var toName : string;
 	var types : string;
+	var apos : Vector;
+	var payload : string;
+	var seq : int;
 	var i : int;
 
 	victim = (CActor)act.victim;
@@ -149,51 +127,11 @@ public function WO_OnGhostHit(act : W3DamageAction)
 	types = WO_EncodeDamageTypes(act);
 	if(types == "none") return;
 
-	if(woPHitQTo.Size() >= 10)
-	{
-		woPHitQTo.Erase(0);
-		woPHitQTypes.Erase(0);
-		woPHitQHint.Erase(0);
-		woPHitQPos.Erase(0);
-	}
-	woPHitQTo.PushBack(toName);
-	woPHitQTypes.PushBack(types);
-	woPHitQHint.PushBack(WO_KillHintFor(attacker));
-	woPHitQPos.PushBack(attacker.GetWorldPosition());
+	apos = attacker.GetWorldPosition();
+	payload = toName + "|" + types + "|" + WO_KillHintFor(attacker) + "|" + apos.X + "|" + apos.Y + "|" + apos.Z;
+	seq = WO_EventQueue("hit", payload);
 
-	WO_Dbg("HitRelay: '" + attacker.GetDisplayName() + "' hit ghost of '" + toName + "' types=" + types + " -> queued");
-}
-
-// Appended to UPDATE4 after the dev fields: "seq to types hint x y z" (no leading
-// space). One queued event per packet; otherwise the last event is repeated with
-// the same seq, which receivers ignore.
-@addMethod(r_MultiplayerClient)
-public function WO_GatherPlayerHit() : string
-{
-	var s : string;
-
-	if(woPHitQTo.Size() > 0)
-	{
-		woPHitSeq += 1;
-		woPHitOutTo = woPHitQTo[0];
-		woPHitOutTypes = woPHitQTypes[0];
-		woPHitOutHint = woPHitQHint[0];
-		woPHitOutPos = woPHitQPos[0];
-		woPHitQTo.Erase(0);
-		woPHitQTypes.Erase(0);
-		woPHitQHint.Erase(0);
-		woPHitQPos.Erase(0);
-	}
-
-	if(woPHitSeq <= 0 || woPHitOutTo == "")
-	{
-		return "0 none none none 0 0 0";
-	}
-
-	s = "" + woPHitSeq + " " + woPHitOutTo + " " + woPHitOutTypes + " ";
-	if(woPHitOutHint != "") s += woPHitOutHint; else s += "none";
-	s += " " + woPHitOutPos.X + " " + woPHitOutPos.Y + " " + woPHitOutPos.Z;
-	return s;
+	WO_Dbg("HitRelay: '" + attacker.GetDisplayName() + "' hit ghost of '" + toName + "' types=" + types + " -> event #" + seq);
 }
 
 @wrapMethod(W3DamageManagerProcessor)
@@ -217,44 +155,28 @@ function ProcessAction(act : W3DamageAction)
 
 // --- receiver ---
 
-// Called from updatePlayerData4 with the sender resolved, while WO_* accessors
-// are valid. Fields 29-35.
+// Dispatched by eventChannel.ws for type "hit". Payload: to|types|hint|x|y|z.
 @addMethod(r_MultiplayerClient)
-public function WO_HandlePlayerHit(gp : r_RemotePlayer)
+public function WO_OnHitEvent(gp : r_RemotePlayer, seq : int, payload : string)
 {
-	var seq : int;
 	var toName : string;
 	var types : string;
 	var hintStr : string;
+	var xs : string;
+	var ys : string;
+	var zs : string;
+	var rest : string;
 	var pos : Vector;
 
-	if(!gp) return;
-
-	seq = WO_Int(29);
-	toName = WO_Str(30);
-	types = WO_Str(31);
-	hintStr = WO_Str(32);
-	pos.X = WO_Float(33);
-	pos.Y = WO_Float(34);
-	pos.Z = WO_Float(35);
-
-	// Same baseline rule as the dev channel: first sight sets the baseline even at 0.
-	if(!gp.woPHitSeqSeen)
-	{
-		gp.woPHitSeqSeen = true;
-		gp.woPHitSeqApplied = seq;
-		return;
-	}
-	if(seq <= gp.woPHitSeqApplied) return;
-	gp.woPHitSeqApplied = seq;
-
+	if(!StrSplitFirst(payload, "|", toName, rest)) return;
 	if(toName != getUsername()) return;   // a hit on someone else's ghost
-
-	if(!WO_SamePartyAs(gp))
-	{
-		WO_Dbg("HitRelay: #" + seq + " from " + gp.username + " -> BLOCKED not same party");
-		return;
-	}
+	if(!StrSplitFirst(rest, "|", types, rest)) return;
+	if(!StrSplitFirst(rest, "|", hintStr, rest)) return;
+	if(!StrSplitFirst(rest, "|", xs, rest)) return;
+	if(!StrSplitFirst(rest, "|", ys, zs)) return;
+	pos.X = StringToFloat(xs, 0);
+	pos.Y = StringToFloat(ys, 0);
+	pos.Z = StringToFloat(zs, 0);
 
 	WO_ApplyRelayedHit(gp.username, seq, types, hintStr, pos);
 }
@@ -273,9 +195,17 @@ public function WO_ApplyRelayedHit(fromName : string, seq : int, types : string,
 
 	if(!thePlayer || !thePlayer.IsAlive()) return;
 
+	// Defence is local, with a grace window: the hit reaches us up to ~150 ms (plus
+	// network) after it landed on our ghost, so a roll that just ended still counts.
 	if(thePlayer.IsCurrentlyDodging())
 	{
 		WO_Dbg("HitRelay: #" + seq + " from " + fromName + " types=" + types + " -> DODGED locally");
+		return;
+	}
+	if(woLastDodgeAt > 0 && theGame.GetEngineTimeAsSeconds() - woLastDodgeAt <= WO_DodgeGraceSeconds())
+	{
+		WO_Dbg("HitRelay: #" + seq + " from " + fromName + " types=" + types + " -> DODGED (roll ended "
+			+ FloatToStringPrec((theGame.GetEngineTimeAsSeconds() - woLastDodgeAt) * 1000, 0) + " ms ago)");
 		return;
 	}
 
@@ -319,4 +249,24 @@ public function WO_ApplyRelayedHit(fromName : string, seq : int, types : string,
 
 	WO_Dbg("HitRelay: #" + seq + " from " + fromName + " '" + attacker.GetDisplayName() + "' types=" + types
 		+ " vitality " + FloatToStringPrec(hpBefore, 0) + " -> " + FloatToStringPrec(thePlayer.GetStat(BCS_Vitality), 0));
+}
+
+// --- dodge grace window ---
+
+@addField(r_MultiplayerClient)
+var woLastDodgeAt : float;   // engine time of the last tick we saw thePlayer mid-roll
+
+function WO_DodgeGraceSeconds() : float
+{
+	return 0.2;
+}
+
+// Called every 50 ms from the UPDATE4 gather.
+@addMethod(r_MultiplayerClient)
+public function WO_TickDodgeWatch()
+{
+	if(thePlayer && thePlayer.IsCurrentlyDodging())
+	{
+		woLastDodgeAt = theGame.GetEngineTimeAsSeconds();
+	}
 }

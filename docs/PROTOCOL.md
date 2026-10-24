@@ -60,21 +60,28 @@ fork additions. Sender side is `wo_get4`; both must stay in lockstep with this t
 | **26** | float | **dmgAmount** (post-mitigation vitality+essence) |
 | **27** | int | **devSeq** (dev command channel, test tooling; real clients send 0) |
 | **28** | str | **devCmd** (`verb\|arg\|arg…`, "none"; applied once per seq increase, same party only, while `WO_DevCommandsEnabled()`) |
-| **29** | int | **phitSeq** (hit relay, `hitRelay.ws`; monotonic per sender; 0 = none) |
-| **30** | str | **phitTo** — username whose ghost was hit on the sender's game ("none") |
-| **31** | str | **phitTypes** — raw pre-mitigation damage, `code:value/code:value`; codes 0 direct, 1 physical, 2 silver, 3 slashing, 4 piercing, 5 bludgeoning, 6 rending, 7 elemental, 8 fire, 9 force, 10 frost, 11 poison, 12 shock, 13 morale, 14 stamina ("none") |
-| **32** | str | **phitHint** — attacker's lowercased display name ("none") |
-| **33–35** | float | **phitX, phitY, phitZ** — attacker position on the sender's game |
-| **36** | int | **monCount** (0–6; monster position block, rung 3; 0 when `MPGhosts_MonsterSync` is off) |
-| **37+6k … 42+6k** | str, float×4, int | **monHint, monX, monY, monZ, monHeading (yaw °), monState** for monster k (k < monCount). State: 0 idle, 1 moving, 2 attacking (`CNewNPC.IsAttacking`). Variable length; always last. |
+| **29** | int | **evEpoch** — reliable event channel (`eventChannel.ws`): sender's random per-launch id |
+| **30** | int | **evSeq** — seq of the event in this packet (0 = none); the sender repeats its oldest unacked event every packet |
+| **31** | str | **evType** — `hit` (relayed monster hit, `hitRelay.ws`); "none" |
+| **32** | str | **evPayload** — type-specific, pipe-separated, no spaces; "none" |
+| **33** | str | **evAck** — `name:epoch:seq/…`: per sender, the highest seq this client applied; "none" |
+| **34** | int | **monCount** (0–6; monster position block, rung 3; 0 when `MPGhosts_MonsterSync` is off) |
+| **35+6k … 40+6k** | str, float×4, int | **monHint, monX, monY, monZ, monHeading (yaw °), monState** for monster k (k < monCount). State: 0 idle, 1 moving, 2 attacking (`CNewNPC.IsAttacking`). Variable length; always last. |
 
-Receiver rule for the hit relay: applied only when `phitTo` is our own username, the
-sender is in our party, and the seq increased (dev-channel baseline rule: first sight
-sets the baseline even at 0). We pick our own copy of the attacker
-(`WO_FindSyncTarget` at phitX/Y/Z + hint) and apply the raw types from it to
-`thePlayer`, so our armour and the copy's attack power decide the final damage. Dropped
-if we are dodging (`IsCurrentlyDodging`) or no local copy is found. One event per
-packet; the sender queues up to 10.
+Event channel rule: a sender keeps a queue (max 32) and sends only the head, until
+every party member heard from in the last 3 s acks it (their evAck lists
+`sender:epoch:seq` ≥ head), or 5 s pass (logged as given up). A receiver applies each
+seq once, in order; on first sight or a new epoch it starts from the seq in hand (the
+sender only holds events for 5 s). A gap means the sender gave up on events.
+
+`hit` payload: `to|types|hint|x|y|z`. `types` = raw pre-mitigation damage
+`code:value/code:value`; codes 0 direct, 1 physical, 2 silver, 3 slashing, 4 piercing,
+5 bludgeoning, 6 rending, 7 elemental, 8 fire, 9 force, 10 frost, 11 poison, 12 shock,
+13 morale, 14 stamina. Applied only when `to` is our own username and the sender is in
+our party: we pick our own copy of the attacker (`WO_FindSyncTarget` at x/y/z + hint)
+and apply the raw types from it to `thePlayer`, so our armour and the copy's attack
+power decide the damage. Dropped while we roll or within 200 ms after a roll ends,
+or when no local copy is found.
 
 Receiver rule for the monster block: only the **authority's** report is applied — the
 lexicographically-smallest username (`StrCmp`) among you + your party — and only by
@@ -86,10 +93,10 @@ tree (`monsterPuppet.ws`); in combat → untouched; otherwise drift 15 % of the 
 tick, capped at 0.25 m, X/Y only, deadzone 0.75 m, ignored above 30 m. See
 `monsterSync.ws`.
 
-Receiver rule for seq fields (kill, dmg, dev, phit): the first packet seen from a player sets
+Receiver rule for seq fields (kill, dmg, dev): the first packet seen from a player sets
 the **baseline** (not applied — avoids replaying pre-join events); only strictly
 increasing values after that are applied once each. The dev channel baselines on the
-first packet even when the seq is 0 (and so does phit), so a sender that idles at 0 gets its first real
+first packet even when the seq is 0, so a sender that idles at 0 gets its first real
 command applied; kill/dmg still baseline on the first non-zero value.
 
 Both the client ASI's duplicate filter (identical UPDATE4 from the same sender is

@@ -119,10 +119,10 @@ What the original plan asked for, and what we actually did:
 - The `HandleRemoteDamage`/`FindSyncTarget` traces fire on every packet, not per event.
 - `start-testbot.cmd` still runs the bot in the foreground; the headless launch is
   `java -cp server\tools WOTestBot 127.0.0.1 40000 AAABot < NUL > bot.log`.
-- Loot/XP for mirrored kills (see Open questions).
+- Loot for mirrored kills (see Open questions). XP is already granted: verified 2026-10-24.
 
 ## Open questions
 
 - Multiple kills/damage events inside one 50 ms window: only the last is sent (coalesced). Fine so far; revisit if it matters.
 - Cross-language parties: the name tie-breaker won't match, but proximity still does. Low priority.
-- Loot/XP: a mirrored kill currently gives the observer no loot/XP (the monster just dies). Decide whether shared kills should grant partial rewards.
+- Loot: a mirrored kill drops the monster's own loot on the observer's side? Not checked yet. XP is granted in full by vanilla, because the mirrored `Kill()` names thePlayer as attacker (verified 2026-10-24: +2 XP per level-1 wolf on each side).
