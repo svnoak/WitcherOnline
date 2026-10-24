@@ -90,7 +90,7 @@ What the original plan asked for, and what we actually did:
    **Hit relay verified 2026-10-24** (`hitRelay.ws`, UPDATE4 fields 29–35):
    a monster hit on a party ghost is sent to that member with raw damage per type; their
    game applies it from its own copy of the attacker, so their armour decides, and drops
-   it if they are dodging (dodge drop not yet tested). Wolf bites on the bot's ghost
+   it if they are dodging (verified: 6 of 10 test bites dropped mid-roll). Wolf bites on the bot's ghost
    reached the bot ~130 ms later (rending 138–165 raw); a bot `hitme 150` cost the player
    189 vitality via their own wolf. Our own hits/kills are now sent for every hostile creature
    (attitude rule), not only `IsMonster()`, so wolves count.
@@ -102,6 +102,12 @@ What the original plan asked for, and what we actually did:
 6. **Selective spawn suppression** (hard problem #1) only once 1–4 hold up with a friend.
 
 ### Smaller TODOs
+
+- After a **server restart** a running game keeps sending (server re-accepts it) but
+  applies nothing it receives: remote players time out ("disconnected"), dev commands
+  never arrive. Seen 2026-10-24; the client logs only its first 5 receive errors
+  (`receive_from: … forcibly closed`), so whether the receive loop keeps failing is
+  unknown. Workaround: restart the game after restarting the server.
 
 - ~~`killSync.ws` sent our kills/damage only for `IsMonster()`~~ — fixed 2026-10-24: now
   the attitude rule (`WO_IsNudgeableMonster`), evaluated before the wrapped event.

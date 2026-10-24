@@ -203,7 +203,8 @@ dismount path in `remotePlayer.ws`, which re-hides the ghost until the next resp
 ### Hit relay checklist (`hitRelay.ws`, UPDATE4 fields 29–35)
 
 Run 2026-10-24: steps 2 and 3 passed (bites relayed in ~130 ms; `hitme 150` → vitality
-2228 → 2039). Step 4 (dodge) not yet run.
+2228 → 2039). Step 4 passed: of ten `hitme 10` while rolling on and off, six logged
+`DODGED locally` and four landed (1 vitality each after armour).
 
 A monster hit on a party member's ghost is relayed to that member, whose game applies
 it from its own copy of the monster. Filter the log on `HitRelay:`.

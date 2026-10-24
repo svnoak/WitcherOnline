@@ -747,7 +747,13 @@ public class WitcherServer
         }
         else if ("UPDATE4".equals(opcode))
         {
+            // Forwarded on receipt, not on the 100 ms snapshot tick. UPDATE4 carries
+            // seq-numbered events (kill, damage, dev, hit relay); clients send it every
+            // 50 ms, so snapshotting at 100 ms skipped every other packet and an event
+            // followed by another within one window was overwritten and lost.
             current.update4Fields = frozenFields;
+            int sent = broadcastChunk(socket, snapshotRecipients(), current, "UPDATE4", frozenFields);
+            totalPacketsSent.addAndGet(sent);
         }
     }
 
@@ -814,7 +820,7 @@ public class WitcherServer
                     packetsSentThisTick += broadcastChunk(socket, recipients, session, "UPDATE2A", session.update2AFields);
                     packetsSentThisTick += broadcastChunk(socket, recipients, session, "UPDATE2B", session.update2BFields);
                     packetsSentThisTick += broadcastChunk(socket, recipients, session, "UPDATE3", session.update3Fields);
-                    packetsSentThisTick += broadcastChunk(socket, recipients, session, "UPDATE4", session.update4Fields);
+                    // UPDATE4 is forwarded on receipt (see handlePacket), not here.
                 }
 
                 totalPacketsSent.addAndGet(packetsSentThisTick);

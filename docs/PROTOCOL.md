@@ -28,6 +28,9 @@ negative indices for metadata (`-1` sender name, `-2` player id, `-4` local name
 | `UPDATE3` | 100 ms | gwent / trade | `wo_get3` | `WO_ApplyUpdate3` → `updatePlayerData3` |
 | `UPDATE4` | 50 ms | party / time / dialog / **sync** | `wo_get4` | `WO_ApplyUpdate4` → `updatePlayerData4` |
 
+Server forwarding: `MOVE` and `UPDATE4` are relayed on receipt; `UPDATE1/2/3` are
+rebroadcast as last-value snapshots every 100 ms (see ARCHITECTURE.md).
+
 `A`/`B` suffixes: UPDATE1/2 are split into two halves (`half` marker in the payload)
 to stay under packet size; the client pairs them by sequence number before applying.
 

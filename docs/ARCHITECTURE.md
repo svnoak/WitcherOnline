@@ -55,6 +55,12 @@ player ids, broadcasts update packets to **all** connected players (including th
 sender — clients ignore their own echo), handles bans/whitelist/username
 reservation. Knows nothing about kills, damage or monsters — it relays packet
 fields verbatim, which is why sync features need no server changes.
+Timing: `MOVE` and `UPDATE4` are forwarded the moment they arrive. `UPDATE1/2/3` are
+stored per player and rebroadcast as snapshots every 100 ms (last value wins). UPDATE4
+was snapshotted too until 2026-10-24; at a 50 ms client rate that dropped every other
+packet and could overwrite a seq event with the next one. The jar is not rebuilt by
+`check-build.cmd` (it compiles to `server/out`): rebuild with
+`jar cfe server\WitcherServer.jar WitcherServer -C server\out .` and restart the server.
 
 **Test bot** (`server/tools/WOTestBot.java`, dev-only)
 A headless fake player: follows a real player's broadcasts, joins their party,
