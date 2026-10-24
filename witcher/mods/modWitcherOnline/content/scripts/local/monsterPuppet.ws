@@ -2,30 +2,39 @@
 //
 // Rung 3 showed that overriding an engaged monster's *position* while its own
 // AI drives its *animation* reads as lag (runs forward, slides sideways). This
-// prototype takes the other route for matched copies on a non-authority:
+// prototype takes the other route for matched copies on a non-authority: force
+// a scripted AI action on the copy so the engine itself moves and animates it
+// toward the authority's reported position, and release it when the report stops.
 //
-//   1. Create an invisible, tagged goal entity at the authority's reported
-//      position and teleport it there every tick.
-//   2. Force the vanilla "follow" AI action tree (CAIFollowAction) on the copy,
-//      bound to that tag, at emergency priority — above its combat tree — so its
-//      own AI stops attacking and it pathfinds after the goal with proper
-//      locomotion animation. (Script-issued ActionMoveToAsync is rejected on
-//      NPCs that run a behaviour tree; vanilla only uses it on the player. NPCs
-//      are driven by forcing AI trees, and those target entities by *tag*.)
-//   3. Release (cancel the forced tree, destroy the goal) when the authority
-//      stops reporting it.
+// VERIFIED 2026-10-24 (mode 0): the puppet wolf leaves combat, runs to the goal
+// 15 m beside the player, holds that offset and follows as the player moves,
+// while the non-puppeted wolf keeps fighting normally. Released on report stop.
+//
+// The recipe that works is the one vanilla's `shootTest` console command uses
+// on arbitrary NPCs: wrap the scripted action in CAICombatModeActionDecorator
+// and force it at BTAP_AboveCombat. A bare CAIFollowAction at BTAP_Emergency is
+// accepted (valid force id) but the wolf's combat behaviour keeps control.
+// Variants stay selectable at runtime for experiments (dev cmd `puppetmode|N`,
+// console `puppetmode N`):
+//   0  CAIFollowAction inside CAICombatModeActionDecorator, BTAP_AboveCombat   — DEFAULT, works
+//   1  CAIFollowAction (goal tag), bare, BTAP_Emergency                        — accepted, ignored
+//   2  CAIMoveToPoint (destinationPosition) inside the decorator, re-forced when the goal moves > 1.5 m
+//   3  CAIDoNothingAction, bare, BTAP_Emergency                                — control
+//   4  CAIFollowAction (goal tag), bare, BTAP_AboveEmergency2
+// Script-issued ActionMoveToAsync is rejected on NPCs running a behaviour tree,
+// so everything goes through forced trees. Goal = invisible tagged entity (the
+// mod's fx_ent template) teleported to the reported position each tick.
 //
 // Hits on the puppet still mirror to the authority's copy through damage sync
-// (rung 2), and kills through kill sync (rung 1), so HP stays shared. What the
-// puppet does NOT yet do: attack the local player, or play the authority's
-// attack animations — that needs a coarse "state" field on the wire (next step).
+// (rung 2), kills through kill sync (rung 1). Not yet: the puppet attacking the
+// local player / playing the authority's attack anims (needs a wire state field).
 //
-// Runtime toggle (no config entry yet): dev command `puppet|1` / `puppet|0`, or
-// console `puppet 1`. When on, puppeting replaces the rung-3 drift for every
-// matched copy; when off, rung-3 behaviour is unchanged.
+// Runtime toggle: dev cmd `puppet|1` / `puppet|0`, console `puppet 1`.
 
 @addField(r_MultiplayerClient)
 var woPuppetEnabled : bool;
+@addField(r_MultiplayerClient)
+var woPuppetMode : int;
 
 // Puppeted copies (parallel arrays).
 @addField(r_MultiplayerClient)
@@ -33,7 +42,7 @@ var woPupNpc : array<CNewNPC>;
 @addField(r_MultiplayerClient)
 var woPupForceId : array<int>;        // ForceAIBehavior handle, for release
 @addField(r_MultiplayerClient)
-var woPupGoal : array<CEntity>;       // tagged goal entity the follow tree chases
+var woPupGoal : array<CEntity>;       // tagged goal entity (follow modes) / last forced point (mode 2)
 @addField(r_MultiplayerClient)
 var woPupTagIdx : array<int>;         // which pooled tag this puppet uses
 @addField(r_MultiplayerClient)
@@ -56,6 +65,12 @@ function WO_PuppetGoalTag(idx : int) : name
 	return 'WO_PuppetGoalX';
 }
 
+function WO_B(b : bool) : string
+{
+	if(b) return "1";
+	return "0";
+}
+
 @addMethod(r_MultiplayerClient)
 public function WO_PuppetSlot(npc : CNewNPC) : int
 {
@@ -73,11 +88,73 @@ public function WO_IsPuppet(npc : CNewNPC) : bool
 	return WO_PuppetSlot(npc) >= 0;
 }
 
+// Build and force the tree for the current mode. Returns the force id (<0 = rejected).
+@addMethod(r_MultiplayerClient)
+public function WO_PuppetForceTree(npc : CNewNPC, goalTag : name, goalPos : Vector) : int
+{
+	var follow : CAIFollowAction;
+	var moveTo : CAIMoveToPoint;
+	var nothing : CAIDoNothingAction;
+	var deco : CAICombatModeActionDecorator;
+
+	if(woPuppetMode == 3)
+	{
+		nothing = new CAIDoNothingAction in npc;
+		nothing.OnCreated();
+		return npc.ForceAIBehavior(nothing, BTAP_Emergency);
+	}
+
+	if(woPuppetMode == 2)
+	{
+		moveTo = new CAIMoveToPoint in npc;
+		moveTo.OnCreated();
+		moveTo.params.destinationPosition = goalPos;
+		moveTo.params.destinationHeading = VecHeading(goalPos - npc.GetWorldPosition());
+		moveTo.params.moveType = MT_Run;
+		moveTo.params.moveSpeed = 1.0;
+		moveTo.params.maxDistance = 1.0;
+		moveTo.params.maxIterationsNumber = 1;
+		moveTo.params.useTimeout = false;
+		moveTo.OnManualRuntimeCreation();
+
+		deco = new CAICombatModeActionDecorator in npc;
+		deco.OnCreated();
+		deco.drawWeaponOnStart = false;
+		deco.changeBehaviorGraphOnStart = false;
+		deco.scriptedAction = moveTo;
+		return npc.ForceAIBehavior(deco, BTAP_AboveCombat);
+	}
+
+	follow = new CAIFollowAction in npc;
+	follow.OnCreated();
+	follow.params.targetTag = goalTag;
+	follow.params.moveType = MT_Run;
+	follow.params.followDistance = 1.0;
+	follow.params.keepDistance = true;
+	follow.OnManualRuntimeCreation();
+
+	if(woPuppetMode == 1)
+	{
+		return npc.ForceAIBehavior(follow, BTAP_Emergency);
+	}
+	if(woPuppetMode == 4)
+	{
+		return npc.ForceAIBehavior(follow, BTAP_AboveEmergency2);
+	}
+
+	// mode 0 (default): the shootTest recipe
+	deco = new CAICombatModeActionDecorator in npc;
+	deco.OnCreated();
+	deco.drawWeaponOnStart = false;
+	deco.changeBehaviorGraphOnStart = false;
+	deco.scriptedAction = follow;
+	return npc.ForceAIBehavior(deco, BTAP_AboveCombat);
+}
+
 // Take over a copy. Idempotent; returns the slot or -1.
 @addMethod(r_MultiplayerClient)
 public function WO_PuppetAcquire(npc : CNewNPC, goalPos : Vector) : int
 {
-	var tree : CAIFollowAction;
 	var forceId : int;
 	var slot : int;
 	var tagIdx : int;
@@ -91,7 +168,6 @@ public function WO_PuppetAcquire(npc : CNewNPC, goalPos : Vector) : int
 	slot = WO_PuppetSlot(npc);
 	if(slot >= 0) return slot;
 
-	// pooled tag
 	while(woPupTagUsed.Size() < 6)
 	{
 		woPupTagUsed.PushBack(false);
@@ -111,10 +187,7 @@ public function WO_PuppetAcquire(npc : CNewNPC, goalPos : Vector) : int
 		return -1;
 	}
 
-	// goal marker: the mod's empty FX entity (same one the rider anchor uses).
-	// Fallback if the DLC template does not load in this build: follow the
-	// remote player's ghost ('MPEntity') instead — wrong offset, but it still
-	// shows whether the forced follow tree drives the wolf at all.
+	// goal marker: the mod's empty FX entity (same one the rider anchor uses)
 	goalTag = WO_PuppetGoalTag(tagIdx);
 	template = (CEntityTemplate)LoadResource("dlc\dlc_mpmod\data\entities\fx_ent.w2ent", true);
 	if(template)
@@ -124,29 +197,18 @@ public function WO_PuppetAcquire(npc : CNewNPC, goalPos : Vector) : int
 	}
 	if(goal)
 	{
-		goal.AddTag(goalTag);   // explicit, as r4Player does for 'playerFollowing'
+		goal.AddTag(goalTag);
 	}
 	else
 	{
-		WO_Dbg("Puppet: goal marker unavailable (template/CreateEntity failed) -> FALLBACK following 'MPEntity' ghost");
+		WO_Dbg("Puppet: goal marker unavailable -> FALLBACK following 'MPEntity' ghost");
 		goalTag = 'MPEntity';
 	}
 
-	// forced follow tree, above combat. Same sequence r4Player.ws uses to make
-	// the player follow an NPC, plus the OnManualRuntimeCreation the rider code
-	// calls after filling params by hand. Other params stay at vanilla defaults.
-	tree = new CAIFollowAction in npc;
-	tree.OnCreated();
-	tree.params.targetTag = goalTag;
-	tree.params.moveType = MT_Run;
-	tree.params.followDistance = 1.0;
-	tree.params.keepDistance = true;
-	tree.OnManualRuntimeCreation();
-
-	forceId = npc.ForceAIBehavior(tree, BTAP_Emergency);
+	forceId = WO_PuppetForceTree(npc, goalTag, goalPos);
 	if(forceId < 0)
 	{
-		WO_Dbg("Puppet: ForceAIBehavior rejected for '" + npc.GetDisplayName() + "'");
+		WO_Dbg("Puppet: mode " + woPuppetMode + " ForceAIBehavior rejected for '" + npc.GetDisplayName() + "'");
 		if(goal)
 		{
 			goal.Destroy();
@@ -160,11 +222,11 @@ public function WO_PuppetAcquire(npc : CNewNPC, goalPos : Vector) : int
 	woPupGoal.PushBack(goal);
 	woPupTagIdx.PushBack(tagIdx);
 
-	WO_Dbg("Puppet: acquired '" + npc.GetDisplayName() + "' forceId=" + forceId + " tag=" + tagIdx + " (" + woPupNpc.Size() + " puppets)");
+	WO_Dbg("Puppet: mode " + woPuppetMode + " acquired '" + npc.GetDisplayName() + "' forceId=" + forceId + " tag=" + tagIdx + " inCombat=" + WO_B(npc.IsInCombat()) + " (" + woPupNpc.Size() + " puppets)");
 	return woPupNpc.Size() - 1;
 }
 
-// Drive one puppet: keep its goal marker on the authority's reported position.
+// Drive one puppet: keep its goal on the authority's reported position.
 // Called every 50 ms from the monsterSync tick for each matched copy.
 @addMethod(r_MultiplayerClient)
 public function WO_PuppetDrive(npc : CNewNPC, reportedPos : Vector)
@@ -173,6 +235,7 @@ public function WO_PuppetDrive(npc : CNewNPC, reportedPos : Vector)
 	var cur : Vector;
 	var goalPos : Vector;
 	var goalCur : Vector;
+	var newId : int;
 
 	cur = npc.GetWorldPosition();
 	goalPos = reportedPos;
@@ -187,6 +250,23 @@ public function WO_PuppetDrive(npc : CNewNPC, reportedPos : Vector)
 	}
 
 	goalCur = woPupGoal[slot].GetWorldPosition();
+
+	if(woPuppetMode == 2)
+	{
+		// move-to-point has a fixed destination: re-force when the goal moved enough
+		if(VecDistance2D(goalCur, goalPos) < 1.5)
+		{
+			return;
+		}
+		npc.CancelAIBehavior(woPupForceId[slot]);
+		newId = WO_PuppetForceTree(npc, WO_PuppetGoalTag(woPupTagIdx[slot]), goalPos);
+		woPupForceId[slot] = newId;
+		woPupGoal[slot].Teleport(goalPos);
+		woPupGoalMoves += 1;
+		WO_Dbg("Puppet: mode 2 re-forced '" + npc.GetDisplayName() + "' id=" + newId + " to (" + FloatToStringPrec(goalPos.X,1) + "," + FloatToStringPrec(goalPos.Y,1) + ") drift=" + FloatToStringPrec(VecDistance2D(cur, goalPos),1) + " inCombat=" + WO_B(npc.IsInCombat()) + " moving=" + WO_B(npc.IsMoving()));
+		return;
+	}
+
 	if(VecDistance2D(goalCur, goalPos) < 0.1)
 	{
 		return;
@@ -197,14 +277,8 @@ public function WO_PuppetDrive(npc : CNewNPC, reportedPos : Vector)
 
 	if((woPupGoalMoves % 40) == 1)
 	{
-		WO_Dbg("Puppet: '" + npc.GetDisplayName() + "' goal -> (" + FloatToStringPrec(goalPos.X,1) + "," + FloatToStringPrec(goalPos.Y,1) + ") npc drift=" + FloatToStringPrec(VecDistance2D(cur, goalPos),1) + " inCombat=" + WO_B(npc.IsInCombat()) + " moving=" + WO_B(npc.IsMoving()) + " goalTagged=" + WO_B(woPupGoal[slot].HasTag(WO_PuppetGoalTag(woPupTagIdx[slot]))) + " (" + woPupGoalMoves + " goal moves)");
+		WO_Dbg("Puppet: mode " + woPuppetMode + " '" + npc.GetDisplayName() + "' goal -> (" + FloatToStringPrec(goalPos.X,1) + "," + FloatToStringPrec(goalPos.Y,1) + ") npc drift=" + FloatToStringPrec(VecDistance2D(cur, goalPos),1) + " inCombat=" + WO_B(npc.IsInCombat()) + " moving=" + WO_B(npc.IsMoving()) + " (" + woPupGoalMoves + " goal moves)");
 	}
-}
-
-function WO_B(b : bool) : string
-{
-	if(b) return "1";
-	return "0";
 }
 
 // Give a copy back to its own AI.
@@ -252,14 +326,25 @@ public function WO_SetPuppetEnabled(on : bool)
 	}
 	if(on)
 	{
-		WO_Dbg("Puppet: mode ON");
-		theGame.GetGuiManager().ShowNotification("monster puppeting ON");
+		WO_Dbg("Puppet: mode " + woPuppetMode + " ON");
+		theGame.GetGuiManager().ShowNotification("monster puppeting ON (mode " + woPuppetMode + ")");
 	}
 	else
 	{
-		WO_Dbg("Puppet: mode OFF");
+		WO_Dbg("Puppet: OFF");
 		theGame.GetGuiManager().ShowNotification("monster puppeting OFF");
 	}
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_SetPuppetMode(mode : int)
+{
+	if(mode < 0) mode = 0;
+	if(mode > 4) mode = 4;
+	WO_PuppetReleaseAll();   // existing puppets were forced with the old recipe
+	woPuppetMode = mode;
+	WO_Dbg("Puppet: mode set to " + mode);
+	theGame.GetGuiManager().ShowNotification("puppet mode " + mode);
 }
 
 exec function puppet(on : int)
@@ -269,5 +354,15 @@ exec function puppet(on : int)
 	if(client)
 	{
 		client.WO_SetPuppetEnabled(on != 0);
+	}
+}
+
+exec function puppetmode(mode : int)
+{
+	var client : r_MultiplayerClient;
+	client = theGame.r_getMultiplayerClient();
+	if(client)
+	{
+		client.WO_SetPuppetMode(mode);
 	}
 }

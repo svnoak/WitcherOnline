@@ -157,6 +157,11 @@ public function WO_RunDevCmd(cmd : string)
 		// puppet|<0/1> — rung-4 monster puppeting on/off (monsterPuppet.ws)
 		WO_SetPuppetEnabled(WO_DevArgInt(args, 0, 0) != 0);
 	}
+	else if(verb == "puppetmode")
+	{
+		// puppetmode|<0-4> — which forced-tree recipe the puppet uses (see monsterPuppet.ws)
+		WO_SetPuppetMode(WO_DevArgInt(args, 0, 0));
+	}
 	else if(verb == "killnearest")
 	{
 		// killnearest|<hint=""> — through the kill-sync receive path at the player

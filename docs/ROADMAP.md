@@ -13,7 +13,7 @@ This fork narrows that gap in increments.
 | 2 | Party **damage mirroring** | ✅ working | Hits mirror onto matching enemies → shared effective HP. Staggers stay local. |
 | 2.5 | **Hostility-based targeting** | ✅ working | Sync to anything hostile that isn't immortal/invulnerable/unconscious/fist-fight. Bandits included; brawls & quest NPCs spared. |
 | 3 | **Monster position/health mirroring** | 🔶 prototype | Same monsters in the same place, so bombs / Northern Wind / oils can be planned around. Position-nudge prototype in `monsterSync.ws` (authority = smallest username, 35 % lerp per tick, UPDATE4 fields 27+). Not yet verified in-engine; see the rung-3 checklist in TESTING.md. |
-| 4 | **Host-authoritative encounters** | ⬜ future | One client owns an encounter's monster AI; others render puppets. Shared aggro. |
+| 4 | **Host-authoritative encounters** | 🔶 prototype | One client owns an encounter's monster AI; others render puppets. Movement puppeting verified 2026-10-24 on branch `rung4-monster-authority` (`monsterPuppet.ws`): the non-authority's copy is forced out of combat and follows an invisible goal at the authority's reported position with engine-driven pathing and animation. Not yet: puppet attacks / attack anims (needs a wire state field), shared aggro. |
 | 5 | **Full AI puppeting** | ⬜ hard | Guests get a cleared map + the host's live NPCs/monsters projected. Months, not evenings. The four hard problems below. |
 
 ## Why rung 5 is hard (the four problems)

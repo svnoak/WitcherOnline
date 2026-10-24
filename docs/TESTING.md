@@ -107,16 +107,23 @@ Prerequisite: enable **Sync Party Monster Positions (experimental)** in Options 
 ### Rung 4 checklist (monster puppeting, branch `rung4-monster-authority`)
 
 `monsterPuppet.ws` + hooks in `monsterSync.ws`/`devCmd.ws`. Runtime toggle only.
+Verified 2026-10-24 with mode 0 (follow tree in `CAICombatModeActionDecorator`,
+`BTAP_AboveCombat`). Use a **15 m** goal so "puppeted" and "attacking you" are
+unmistakable on screen.
 
 1. **Compile**: launch; `monsterPuppet.ws` must compile.
-2. `cmd puppet 1` (bot) or console `puppet 1` → notification "monster puppeting ON".
-3. `spawn wolf 2 8`, then `spawnmon wolf 5 0`. Log: `Puppet: acquired 'Wolf' forceId=…`, then
-   `Puppet: 'Wolf' move to (…) drift=…`. The matched wolf should **stop attacking you**, run to
-   the point 5 m beside you with a normal run animation, and follow that point as you walk.
-   The unmatched wolf keeps fighting you normally.
+2. `spawnmon wolf 15 0`, `spawn wolf 2 8`, wait a few seconds, then `cmd puppet 1`
+   (bot) or console `puppet 1` → notification "monster puppeting ON (mode 0)".
+3. Log: `Puppet: mode 0 acquired 'Wolf' forceId=… inCombat=1`, then within ~1 s a goal line
+   with `inCombat=0`, and drift falling to < 2 m within a few seconds. On screen: one wolf
+   breaks off, runs 15 m to your side with a normal run animation and holds that offset as
+   you walk; the other wolf keeps fighting you. Sprinting away can outrun the 25 m match
+   radius → `released` then re-`acquired` when it catches up (expected).
 4. Hit the puppet: damage sync still mirrors (`ApplySyncedDamage`), kill sync still kills it.
-5. `stopmon` → within 1 s `Puppet: released 'Wolf'` and it resumes attacking you.
-6. `cmd puppet 0` releases everything at once.
+5. `stopmon` → within 2 s `Puppet: released 'Wolf'` and it resumes attacking you.
+6. `cmd puppet 0` releases everything at once; `cmd puppetmode N` switches recipe (releases all).
+   Known non-working recipes, kept for reference: bare follow tree at `BTAP_Emergency`
+   (accepted, ignored); script-issued `ActionMoveToAsync` (rejected on NPCs).
 
 ## What is deliberately NOT tested
 
