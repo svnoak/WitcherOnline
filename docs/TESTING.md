@@ -238,8 +238,8 @@ Read-only. Filter the log on `QuestShare:`; the bot logs your quest events as `E
 Run 2026-10-24, all steps passed in the log: your tracked quest reached the bot 42 ms after
 loading (`Q001 Find Yennefer`, Lilac and Gooseberries); `questme` gave `in my journal: no` and
 a waypoint 20 m east; `questme Q001~Find~Yennefer …` gave `yes, active` (so
-`GetEntryByString` accepts `baseName`); `trackpartner` tracked it. Notification and waypoint
-not yet confirmed by eye.
+`GetEntryByString` accepts `baseName`); `trackpartner` tracked it. Confirmed by eye: the
+"Meet me at the inn" notification and a green waypoint pin on the minimap.
 
 1. **Compile**: launch; `questShare.ws` must compile.
 2. **Send**: with the bot in party, your game logs `QuestShare: tracking changed -> key|…`
