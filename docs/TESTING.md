@@ -270,6 +270,22 @@ Gooseberries also highlights its Party quests entry. Objectives verified the sam
 quests show your own steps (vanilla UpdateObjectives), partner-only quests show the sent steps
 with status and counts ("Kill wolves 2/5").
 
+### Party focus and follow checklist (`partyFocus.ws`, event type `focus`)
+
+1. As party leader, Track any quest in the journal (own, Party quests or a partner's) →
+   `PartyFocus: '<title>' … set by Kim`, the bot logs `EVENT … focus …`, and "In progress"
+   at the top of the journal shows a shortcut to it.
+2. Track a quest only a partner has → `following <owner>'s quest`: the minimap tracker shows
+   that quest's title (vanilla colour by type) and active objectives; your own entries lose
+   the tracked marker. Tracking any quest of your own ends following.
+3. A partner's waypoint shows where the owner tracks it (`questme <key> …` from the bot).
+4. Receive side without a second game: `cmd focustest|<key>|<title>|<owner>` (~ = space).
+
+Run 2026-10-24: all four passed by eye. Known limits: the journal cannot track nothing, so
+while following your own last quest keeps its highlighted map markers and the fullscreen
+map panel; quest-style partner pins do not show (dynamic map pins need map-pin entities or
+NPCs), so the partner pin stays a green waypoint (`pinmode` 1–3 are experiments).
+
 ## What is deliberately NOT tested
 
 - WitcherScript logic beyond "does it compile + does the smoke loop behave" — no unit

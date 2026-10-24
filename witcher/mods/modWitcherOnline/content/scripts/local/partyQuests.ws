@@ -294,6 +294,12 @@ public function WO_QlKey(i : int) : string
 }
 
 @addMethod(r_RemotePlayer)
+public function WO_QlType(i : int) : int
+{
+	return woQlTypes[i];
+}
+
+@addMethod(r_RemotePlayer)
 public function WO_QlTitle(i : int) : string
 {
 	return woQlTitles[i];
@@ -328,6 +334,7 @@ public function WO_OnQuestListEvent(gp : r_RemotePlayer, seq : int, payload : st
 	{
 		gp.WO_QlParse();
 		WO_Dbg("QuestList: " + gp.username + " has " + gp.WO_QlCount() + " active quests (version " + verStr + ")");
+		if(WO_FollowKey() != "") WO_RefreshQuestHud();   // followed quest may have new objectives
 	}
 }
 
@@ -402,7 +409,7 @@ public function WO_BuildPartyQuestRows()
 
 			key = members[m].WO_QlKey(q);
 			objective = WO_PartnerObjectiveFor(members[m], key);
-			mine = jm.GetEntryByString(key);
+			mine = WO_FindQuestByKey(key);
 			haveIt = false;
 			if(mine) haveIt = true;
 
@@ -494,25 +501,30 @@ function WO_AppendPartyQuests(out arr : CScriptedFlashArray)
 {
 	var client : r_MultiplayerClient;
 	var area : name;
+	var shown : int;
 	var n : int;
 	var i : int;
 
 	client = theGame.r_getMultiplayerClient();
 	if(!client) return;
 
-	client.WO_BuildPartyQuestRows();
+	// Rows were built at the start of PopulateData. Shared quests get a shortcut entry
+	// here too (our real entry stays in its vanilla category); the focus quest is
+	// shown under "In progress" instead, so it is skipped.
 	n = client.WO_PqCount();
 	if(n == 0) return;
 
 	theGame.GetCommonMapManager().GetCurrentJournalArea(area);
+	shown = 0;
 	for(i = 0; i < n; i += 1)
 	{
+		if(client.WO_PqKeyAt(i) == client.WO_FocusKey()) continue;
 		arr.PushBackFlashObject(WO_PartyQuestFlashObject(client, i, area));
 		questCountIncremental += 1;
+		shown += 1;
 	}
-	WO_Dbg("QuestList: journal shows " + n + " party quests");
+	WO_Dbg("QuestList: journal shows " + shown + " party quest entries");
 }
-
 @addMethod(CR4JournalQuestMenu)
 function WO_PartyQuestFlashObject(client : r_MultiplayerClient, i : int, area : name) : CScriptedFlashObject
 {
@@ -521,6 +533,8 @@ function WO_PartyQuestFlashObject(client : r_MultiplayerClient, i : int, area : 
 	var catLabel : string;
 	var catOrder : int;
 	var qType : int;
+	var isFollowed : bool;
+	var trackedQ : CJournalQuest;
 
 	qType = 2;
 	catTag = 'WO_PartyShared';
@@ -551,7 +565,17 @@ function WO_PartyQuestFlashObject(client : r_MultiplayerClient, i : int, area : 
 	obj.SetMemberFlashUInt("curWorld", NameToFlashUInt(area));
 	obj.SetMemberFlashInt("status", JS_Active);
 	obj.SetMemberFlashString("questArea", "");
-	obj.SetMemberFlashBool("tracked", false);
+	isFollowed = false;
+	if(client.WO_PqKeyAt(i) == client.WO_FollowKey()) isFollowed = true;
+	if(client.WO_PqSharedAt(i) && client.WO_FollowKey() == "")
+	{
+		trackedQ = m_journalManager.GetTrackedQuest();
+		if(trackedQ)
+		{
+			if(trackedQ.baseName == client.WO_PqKeyAt(i)) isFollowed = true;   // shortcut mirrors our tracked quest
+		}
+	}
+	obj.SetMemberFlashBool("tracked", isFollowed);
 	obj.SetMemberFlashString("label", client.WO_PqTitleAt(i));
 	obj.SetMemberFlashString("secondLabel", client.WO_PqOwnerAt(i));
 	obj.SetMemberFlashString("area", "");
@@ -599,7 +623,7 @@ function WO_ShowPartyQuestDetails(idx : int)
 	// Shared quest: our own objectives, through vanilla (clicking one highlights it).
 	if(client.WO_PqSharedAt(idx))
 	{
-		mine = m_journalManager.GetEntryByString(client.WO_PqKeyAt(idx));
+		mine = WO_FindQuestByKey(client.WO_PqKeyAt(idx));
 		if(mine)
 		{
 			UpdateObjectives(mine.GetUniqueScriptTag());
@@ -643,16 +667,45 @@ function WO_ShowPartyQuestDetails(idx : int)
 @wrapMethod(CR4JournalQuestMenu)
 function OnEntrySelected(tag : name)
 {
+	var client : r_MultiplayerClient;
+	var mine : CJournalBase;
+	var useTag : name;
 	var idx : int;
 
-	idx = WO_PqIndexOf(tag);
-	if(idx >= 0)
+	// Shortcut entries for quests we have pass through to vanilla with the real
+	// tag (real description, objectives, highlighting). wrappedMethod is called once.
+	useTag = tag;
+	client = theGame.r_getMultiplayerClient();
+	if(client)
 	{
-		currentTag = tag;
-		WO_ShowPartyQuestDetails(idx);
-		return true;
+		if(tag == WO_FocusTag())
+		{
+			mine = WO_FindQuestByKey(client.WO_FocusKey());
+			if(!mine)
+			{
+				currentTag = tag;
+				WO_ShowFocusDetails();
+				return true;
+			}
+			useTag = mine.GetUniqueScriptTag();
+		}
+		else
+		{
+			idx = WO_PqIndexOf(tag);
+			if(idx >= 0 && idx < client.WO_PqCount())
+			{
+				mine = WO_FindQuestByKey(client.WO_PqKeyAt(idx));
+				if(!mine)
+				{
+					currentTag = tag;
+					WO_ShowPartyQuestDetails(idx);
+					return true;
+				}
+				useTag = mine.GetUniqueScriptTag();
+			}
+		}
 	}
-	return wrappedMethod(tag);
+	return wrappedMethod(useTag);
 }
 
 @wrapMethod(CR4JournalQuestMenu)
@@ -660,32 +713,74 @@ function OnTrackQuest(tag : name)
 {
 	var client : r_MultiplayerClient;
 	var mine : CJournalBase;
+	var own : CJournalQuest;
 	var useTag : name;
+	var key : string;
+	var title : string;
+	var owner : string;
 	var idx : int;
+	var isParty : bool;
 
-	// wrappedMethod may be called only once per wrapper: pick the tag first.
+	var res : bool;
+	// wrappedMethod may be called only once per wrapper: decide the tag first,
+	// call it once at the end.
 	useTag = tag;
-	idx = WO_PqIndexOf(tag);
-	if(idx >= 0)
+	client = theGame.r_getMultiplayerClient();
+	if(client)
 	{
-		client = theGame.r_getMultiplayerClient();
-		if(!client || idx >= client.WO_PqCount()) return true;
-
-		mine = m_journalManager.GetEntryByString(client.WO_PqKeyAt(idx));
-		if(!mine)
+		isParty = false;
+		idx = WO_PqIndexOf(tag);
+		if(tag == WO_FocusTag())
 		{
-			theGame.GetGuiManager().ShowNotification("You don't have this quest in your journal");
-			return true;
+			isParty = true;
+			key = client.WO_FocusKey();
+			title = client.WO_FocusTitle();
+			owner = client.WO_FocusOwner();
 		}
-		useTag = mine.GetUniqueScriptTag();
+		else if(idx >= 0 && idx < client.WO_PqCount())
+		{
+			isParty = true;
+			key = client.WO_PqKeyAt(idx);
+			title = client.WO_PqTitleAt(idx);
+			owner = client.WO_PqOwnerAt(idx);
+		}
+
+		if(isParty)
+		{
+			// The leader's Track picks the party focus, whoever owns the quest.
+			client.WO_SetPartyFocus(key, title, owner);
+
+			mine = WO_FindQuestByKey(key);
+			if(!mine)
+			{
+				// Not in our journal: follow it on the minimap tracker instead.
+				client.WO_SetFollow(key, title, owner);
+				PopulateData();   // refresh categories and markers now, not on reopen
+				return true;
+			}
+			useTag = mine.GetUniqueScriptTag();
+		}
+		else
+		{
+			own = (CJournalQuest)m_journalManager.GetEntryByTag(tag);
+			if(own)
+			{
+				client.WO_SetPartyFocus(own.baseName, GetLocStringById(own.GetTitleStringId()), client.getUsername());
+			}
+		}
+		client.WO_ClearFollow("tracked a quest of my own");
 	}
-	return wrappedMethod(useTag);
+	res = wrappedMethod(useTag);
+	PopulateData();   // refresh categories and markers now, not on reopen
+	return res;
 }
 
 // Vanilla PopulateData plus the party categories, appended before the list is bound.
 @replaceMethod(CR4JournalQuestMenu)
 function PopulateData()
 {
+	var l_questObj				: CScriptedFlashObject;
+	var woClient				: r_MultiplayerClient;
 	var l_questsFlashArray		: CScriptedFlashArray;
 	var i, length				: int;
 	var l_quest					: CJournalQuest;
@@ -697,6 +792,10 @@ function PopulateData()
 	var journalInitData			: W3JournalInitData;
 
 	questCountIncremental = 0;
+
+	// Witcher Online: party rows first, so own entries can be placed by them.
+	woClient = theGame.r_getMultiplayerClient();
+	if(woClient) woClient.WO_BuildPartyQuestRows();
 
 	journalInitData = (W3JournalInitData)GetMenuInitData();
 
@@ -711,7 +810,14 @@ function PopulateData()
 
 		if( l_questStatus != JS_Inactive )
 		{
-			l_questsFlashArray.PushBackFlashObject( generateFlashObjectForQuest( l_quest, m_initSelection ) );
+			l_questObj = generateFlashObjectForQuest( l_quest, m_initSelection );
+			// Witcher Online: while following a party quest, our journal still "tracks" its
+			// last quest (it cannot track nothing); hide that marker.
+			if(woClient)
+			{
+				if(woClient.WO_FollowKey() != "") l_questObj.SetMemberFlashBool( "tracked", false );
+			}
+			l_questsFlashArray.PushBackFlashObject( l_questObj );
 			questCountIncremental += 1;
 
 			l_questIsTracked = ( (m_journalManager.GetTrackedQuest().guid == l_quest.guid) && ( l_questStatus == JS_Active ) );
@@ -729,6 +835,7 @@ function PopulateData()
 		}
 	}
 
+	WO_AppendFocusQuest(l_questsFlashArray);     // Witcher Online: focus quest we do not have ("In progress")
 	WO_AppendPartyQuests(l_questsFlashArray);   // Witcher Online: party members' quests
 
 	if( l_questsFlashArray.GetLength() > 0 )
@@ -742,4 +849,47 @@ function PopulateData()
 	}
 
 	m_initSelection = false;
+}
+
+// --- shared quests: who else is on them (shortcuts point at our real entries) ---
+
+// The party members who also have quest `key` ("" if none).
+@addMethod(r_MultiplayerClient)
+public function WO_SharedWith(key : string) : string
+{
+	var i : int;
+	for(i = 0; i < woPqKey.Size(); i += 1)
+	{
+		if(woPqShared[i] && woPqKey[i] == key) return woPqOwner[i];
+	}
+	return "";
+}
+
+// Shared quests: vanilla description plus who else is on it.
+@wrapMethod(CR4JournalQuestMenu)
+function UpdateDescription(entryName : name)
+{
+	var client : r_MultiplayerClient;
+	var tq : CJournalQuest;
+	var sharers : string;
+	var note : string;
+
+	wrappedMethod(entryName);
+
+	client = theGame.r_getMultiplayerClient();
+	tq = (CJournalQuest)m_journalManager.GetEntryByTag(entryName);
+	if(!client || !tq) return;
+
+	note = "";
+	sharers = client.WO_SharedWith(tq.baseName);
+	if(sharers != "") note = "Also on this quest: " + sharers + ".";
+	if(client.WO_FocusKey() != "" && tq.baseName == client.WO_FocusKey())
+	{
+		if(note != "") note += "<br>";
+		note += "Party focus (set by " + client.WO_FocusLeader() + ").";
+	}
+	if(note != "")
+	{
+		m_fxSetText.InvokeSelfOneArg(FlashArgString(note + "<br><br>" + GetDescription(tq)));
+	}
 }

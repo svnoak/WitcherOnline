@@ -189,6 +189,16 @@ public function WO_RunDevCmd(cmd : string)
 		// aggroprobe — log every nearby hostile's target and attitude toward each party ghost
 		WO_AggroProbe();
 	}
+	else if(verb == "focustest")
+	{
+		// focustest|<questKey>|<title>|<owner> — apply a party focus as if the leader sent it (partyFocus.ws; ~ = space)
+		WO_FocusTest(WO_DevArgStr(args, 0, "bot_side_1"), WO_DevArgStr(args, 1, "The~Bot's~Errand"), WO_DevArgStr(args, 2, "AAABot"));
+	}
+	else if(verb == "pinmode")
+	{
+		// pinmode|<0-3> — partner pin style (questShare.ws): 0 waypoint (default), 1-3 quest pin types (experimental, do not show)
+		WO_QsSetPinMode(WO_DevArgInt(args, 0, 0));
+	}
 	else if(verb == "trackpartner")
 	{
 		// trackpartner — track the quest the partner tracks, if our journal has it (questShare.ws)

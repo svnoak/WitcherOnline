@@ -10,7 +10,7 @@
 // Payload (no spaces; titles have ' ' -> '~' and '|' -> '/'):
 //   questKey|objectiveKey|questTitle|objectiveTitle|area|pinX|pinY|hasPin
 // Keys are CJournalBase.baseName, resolved on the receiver with
-// GetEntryByString (unverified which string that accepts: logged either way).
+// WO_FindQuestByKey (GetEntryByString, falling back to a scan of our quests).
 
 @addField(r_MultiplayerClient)
 var woQsNextCheck : float;
@@ -18,6 +18,8 @@ var woQsNextCheck : float;
 var woQsLastPayload : string;
 @addField(r_MultiplayerClient)
 var woQsLastSentAt : float;
+@addField(r_MultiplayerClient)
+var woQsLastKey : string;          // last tracked quest key (to end "following" on a switch)
 
 @addField(r_RemotePlayer)
 var woQsPayload : string;            // last quest payload received from this member
@@ -104,6 +106,8 @@ public function WO_TickQuestShare()
 {
 	var now : float;
 	var payload : string;
+	var trackedKey : string;
+	var payloadRest : string;
 	var members : array<r_RemotePlayer>;
 
 	now = theGame.GetEngineTimeAsSeconds();
@@ -118,6 +122,11 @@ public function WO_TickQuestShare()
 
 	if(payload != woQsLastPayload || now - woQsLastSentAt > 15.0)
 	{
+		if(StrSplitFirst(payload, "|", trackedKey, payloadRest))
+		{
+			if(trackedKey != woQsLastKey && woQsLastKey != "") WO_ClearFollow("tracked quest changed");
+			woQsLastKey = trackedKey;
+		}
 		if(payload != woQsLastPayload)
 		{
 			WO_Dbg("QuestShare: tracking changed -> " + payload);
@@ -182,7 +191,7 @@ public function WO_OnQuestEvent(gp : r_RemotePlayer, seq : int, payload : string
 	woQsPartnerQuestKey = qKey;
 	woQsPartnerName = gp.username;
 
-	mine = theGame.GetJournalManager().GetEntryByString(qKey);
+	mine = WO_FindQuestByKey(qKey);
 	haveIt = "no";
 	if(mine)
 	{
@@ -200,27 +209,88 @@ public function WO_OnQuestEvent(gp : r_RemotePlayer, seq : int, payload : string
 	}
 }
 
-// Partner's objective as a waypoint on our map (vanilla user pin, toggled).
+// Partner's objective on our map. Default: a real quest-style map pin, attached
+// (EnableDynamicMappin, as vanilla quest functions do) to an invisible tagged
+// entity spawned at the objective. Runtime switch `pinmode` (dev channel/console):
+//   0 green user waypoint (default: the only style that shows)
+//   1 'QuestObjective'   2 'QuestReturn'   3 'QuestAvailable' (experimental: a spawned plain entity
+//   gets no map pin; vanilla attaches these to placed map-pin entities and quest NPCs)
+@addField(r_MultiplayerClient)
+var woQsPinMode : int;
+@addField(r_MultiplayerClient)
+var woQsPinEnt : CEntity;
+@addField(r_MultiplayerClient)
+var woQsPinHasLast : bool;
+@addField(r_MultiplayerClient)
+var woQsPinLast : Vector;
+
+function WO_QsPinTypeName(mode : int) : name
+{
+	switch(mode)
+	{
+		case 2: return 'QuestReturn';
+		case 3: return 'QuestAvailable';
+	}
+	return 'QuestObjective';
+}
+
+function WO_QsPinTag() : name
+{
+	return 'WO_PartnerPin';
+}
+
 @addMethod(r_MultiplayerClient)
 public function WO_QsSetPin(pos : Vector)
 {
 	var idxAdd : int;
 	var idxRemove : int;
 	var area : name;
+	var template : CEntityTemplate;
+	var tags : array<name>;
+	var rot : EulerAngles;
+	var playerPos : Vector;
 
+	woQsPinHasLast = true;
+	woQsPinLast = pos;
 	area = theGame.GetCommonMapManager().GetCurrentArea();
-	pos.Z = 0;
-	if(theGame.GetCommonMapManager().ToggleUserMapPin(area, pos, 0, false, true, idxAdd, idxRemove) != 0)
+
+	if(woQsPinMode == 0)
 	{
-		woQsPinActive = true;
-		woQsPinPos = pos;
-		woQsPinArea = area;
-		WO_Dbg("QuestShare: partner pin set at (" + FloatToStringPrec(pos.X, 0) + "," + FloatToStringPrec(pos.Y, 0) + ") add=" + idxAdd + " remove=" + idxRemove);
+		pos.Z = 0;
+		if(theGame.GetCommonMapManager().ToggleUserMapPin(area, pos, 0, false, true, idxAdd, idxRemove) != 0)
+		{
+			woQsPinActive = true;
+			woQsPinPos = pos;
+			woQsPinArea = area;
+			WO_Dbg("QuestShare: partner waypoint set at (" + FloatToStringPrec(pos.X, 0) + "," + FloatToStringPrec(pos.Y, 0) + ")");
+		}
+		else
+		{
+			WO_Dbg("QuestShare: partner waypoint refused by the map");
+		}
+		return;
 	}
-	else
+
+	// Quest-style pin on an invisible marker entity (the mod's empty FX entity).
+	playerPos = thePlayer.GetWorldPosition();
+	pos.Z = playerPos.Z;
+	template = (CEntityTemplate)LoadResource("dlc\dlc_mpmod\data\entities\fx_ent.w2ent", true);
+	if(!template)
 	{
-		WO_Dbg("QuestShare: partner pin refused by the map");
+		WO_Dbg("QuestShare: pin marker entity unavailable");
+		return;
 	}
+	tags.PushBack(WO_QsPinTag());
+	woQsPinEnt = theGame.CreateEntity(template, pos, rot, true, false, false, PM_DontPersist, tags);
+	if(!woQsPinEnt)
+	{
+		WO_Dbg("QuestShare: could not spawn pin marker");
+		return;
+	}
+	woQsPinEnt.AddTag(WO_QsPinTag());
+	theGame.GetCommonMapManager().EnableDynamicMappin(WO_QsPinTag(), true, WO_QsPinTypeName(woQsPinMode), false, true);
+	woQsPinActive = true;
+	WO_Dbg("QuestShare: partner quest pin '" + WO_QsPinTypeName(woQsPinMode) + "' at (" + FloatToStringPrec(pos.X, 0) + "," + FloatToStringPrec(pos.Y, 0) + ")");
 }
 
 @addMethod(r_MultiplayerClient)
@@ -231,7 +301,37 @@ public function WO_QsClearPin()
 
 	if(!woQsPinActive) return;
 	woQsPinActive = false;
+
+	if(woQsPinEnt)
+	{
+		theGame.GetCommonMapManager().EnableDynamicMappin(WO_QsPinTag(), false, WO_QsPinTypeName(woQsPinMode), false, true);
+		woQsPinEnt.Destroy();
+		woQsPinEnt = NULL;
+		return;
+	}
 	theGame.GetCommonMapManager().ToggleUserMapPin(woQsPinArea, woQsPinPos, 0, false, true, idxAdd, idxRemove);
+}
+
+// Switch the pin style live and redraw the current pin.
+@addMethod(r_MultiplayerClient)
+public function WO_QsSetPinMode(mode : int)
+{
+	var hadPin : bool;
+
+	if(mode < 0 || mode > 3) mode = 0;
+	hadPin = woQsPinActive;
+	WO_QsClearPin();
+	woQsPinMode = mode;
+	WO_Dbg("QuestShare: pin mode " + mode + " (0 waypoint, 1 QuestObjective, 2 QuestReturn, 3 QuestAvailable)");
+	theGame.GetGuiManager().ShowNotification("partner pin mode " + mode);
+	if(hadPin && woQsPinHasLast) WO_QsSetPin(woQsPinLast);
+}
+
+exec function pinmode(mode : int)
+{
+	var client : r_MultiplayerClient;
+	client = theGame.r_getMultiplayerClient();
+	if(client) client.WO_QsSetPinMode(mode);
 }
 
 // Track the quest the partner tracks, if our journal has it.
@@ -245,7 +345,7 @@ public function WO_TrackPartnerQuest()
 		theGame.GetGuiManager().ShowNotification("No partner quest received yet");
 		return;
 	}
-	mine = theGame.GetJournalManager().GetEntryByString(woQsPartnerQuestKey);
+	mine = WO_FindQuestByKey(woQsPartnerQuestKey);
 	if(!mine)
 	{
 		WO_Dbg("QuestShare: trackpartner -> '" + woQsPartnerQuestKey + "' not found in my journal");
@@ -274,4 +374,33 @@ function WO_QsStatusStr(st : EJournalStatus) : string
 		case JS_Failed: return "failed";
 	}
 	return "?";
+}
+
+// Find one of our quests by its CJournalBase.baseName (the key sent over the wire).
+// GetEntryByString finds some keys but not others (verified 2026-10-24: "Q001 Find
+// Yennefer" found, "Q002 Griffin hunt" not), so fall back to scanning our quests.
+function WO_FindQuestByKey(key : string) : CJournalBase
+{
+	var jm : CWitcherJournalManager;
+	var entries : array<CJournalBase>;
+	var tq : CJournalQuest;
+	var hit : CJournalBase;
+	var i : int;
+
+	jm = theGame.GetJournalManager();
+	if(!jm || key == "") return NULL;
+
+	hit = jm.GetEntryByString(key);
+	if(hit) return hit;
+
+	jm.GetActivatedOfType('CJournalQuest', entries);
+	for(i = 0; i < entries.Size(); i += 1)
+	{
+		tq = (CJournalQuest)entries[i];
+		if(tq)
+		{
+			if(tq.baseName == key) return tq;
+		}
+	}
+	return NULL;
 }

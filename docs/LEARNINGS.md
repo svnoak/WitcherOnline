@@ -92,6 +92,14 @@ Read before touching scripts, the wire, or NPC AI. Newest at the bottom of each 
 
 ## Process
 
+- A dynamic map pin (`EnableDynamicMappin(tag, …)`) does not show on a plain spawned entity
+  (`fx_ent.w2ent`), for `QuestObjective`, `QuestReturn` or `QuestAvailable` (verified
+  2026-10-24). Vanilla attaches them to placed map-pin entities and quest NPCs.
+- The journal cannot track nothing: `SetTrackedQuest(NULL)` is ignored (verified 2026-10-24),
+  so while following a partner quest our own last quest stays tracked for the map.
+- Gameplay ticks (our 50 ms gather) pause while a menu is open: state changes made in the
+  journal are only seen by tick code after it closes. Code that reacts to "the tracked
+  quest changed" must record the state at the moment it acts, or it misreads stale changes.
 - `CNewNPC.OnDeath` runs after the actor is dead: `IsAlive()` is already false, so an
   eligibility rule that checks it drops every kill. Use a kill-specific check.
 - `W3DamageAction.DealsAnyDamage()` reads `processedDmg`, which is 0 until the processor has
