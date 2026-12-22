@@ -398,3 +398,7 @@ bin/
 .DS_Store
 
 .idea/
+
+### Go server binary ###
+/server/server
+/server/*.exe
