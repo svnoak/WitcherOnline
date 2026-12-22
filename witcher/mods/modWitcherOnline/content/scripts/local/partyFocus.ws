@@ -242,8 +242,8 @@ exec function focustest(key : string, title : string, owner : string)
 // --- following a quest that is not in our journal ---
 // The minimap quest tracker (CR4HudModuleQuests) only knows our journal. While we
 // follow a party member's quest we do not have, it shows that quest's title and
-// active objectives from their quest list instead. Tracking any quest of our own
-// ends following (detected in questShare.ws when our tracked quest changes).
+// active objectives from their quest list instead. Pressing Track on a quest of our own
+// in the journal ends following; the game re-tracking a quest by itself does not.
 
 @addField(r_MultiplayerClient)
 var woFollowKey : string;

@@ -6604,6 +6604,7 @@ statemachine class r_MultiplayerClient
 
         // monster position nudge (see monsterSync.ws): slide targeted copies
         // on this 50 ms tick, then append our own report " count hint x y z ..."
+        WO_TickCoopAuthority(); // authority.ws: leader runs enemies, guests puppet
         WO_TickMonsterNudge();
         WO_TickSharedAggro();   // sharedAggro.ws: runtime-toggled, no-op when off
         WO_TickDodgeWatch();    // hitRelay.ws: dodge grace window

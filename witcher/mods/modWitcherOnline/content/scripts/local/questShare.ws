@@ -124,7 +124,9 @@ public function WO_TickQuestShare()
 	{
 		if(StrSplitFirst(payload, "|", trackedKey, payloadRest))
 		{
-			if(trackedKey != woQsLastKey && woQsLastKey != "") WO_ClearFollow("tracked quest changed");
+			// No WO_ClearFollow here: the game re-tracks quests by itself (objective updates)
+			// and that ended following after a few seconds (2026-10-24). Only Track in the
+			// journal (partyQuests.ws OnTrackQuest) or a new party focus ends it.
 			woQsLastKey = trackedKey;
 		}
 		if(payload != woQsLastPayload)

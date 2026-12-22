@@ -38,7 +38,8 @@ What the original plan asked for, and what we actually did:
    made *sticky* (a copy stays bound to its report while plausible), is enough for packs
    of identical monsters. A real id becomes necessary when two different monster types
    stand within 25 m of each other and swap; revisit then.
-2. **Authority rule** → the lexicographically-smallest username in the party. Decided per
+2. **Authority rule** → the party leader (2026-10-24, `authority.ws`; was the smallest username).
+   In a lobby everyone auto-joins the host's party, so host = leader = authority. Decided per
    packet from party membership, so joins/leaves renegotiate for free. No "closest player
    owns it" logic; one authority for the whole party is simpler and sufficient.
 3. **Position channel** → no new channel. Up to 6 hostiles within 40 m ride on the existing

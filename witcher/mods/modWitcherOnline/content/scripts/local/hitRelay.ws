@@ -90,6 +90,9 @@ public function WO_OnGhostHit(act : W3DamageAction)
 	victim = (CActor)act.victim;
 	attacker = (CNewNPC)act.attacker;
 	if(!victim || !attacker) return;
+	// In a lobby the player being hit decides, on their own screen (authority.ws): the
+	// hit on their ghost here is not sent. The relay stays for the dev toggles.
+	if(WO_CoopActive()) return;
 	// Every exit below is traced: hits on a ghost are rare, and a silent drop cost a
 	// relaunch (DealsAnyDamage() reads processedDmg, which is still 0 at this point).
 	if(!WO_IsNudgeableMonster(attacker))

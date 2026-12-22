@@ -4,8 +4,8 @@
 // AoE (bombs, Northern Wind, Yrden) can be planned around a shared layout —
 // WITHOUT taking over monster AI (that is rung 4).
 //
-// Approach: one party member is the position *authority* (deterministically the
-// lexicographically-smallest username present). The authority broadcasts the
+// Approach: one party member is the position *authority* (the party leader, see
+// authority.ws). The authority broadcasts the
 // positions of the monsters it is engaged with on the existing 50 ms UPDATE4
 // packet. Every non-authority matches each report to its nearest local
 // same-type monster and records it as a *target*; the local 50 ms send tick
@@ -68,28 +68,17 @@ public function WO_IsNudgeableMonster(npc : CNewNPC) : bool
 	return true;
 }
 
-// Lexicographically-smallest username among me + my same-party members.
-// Deterministic across machines, so exactly one player is the authority.
-// (WitcherScript has no '<' on strings; StrCmp is the ordering primitive.)
+// The party leader (authority.ws): in a lobby that is the host, since everyone joins
+// the host's party. Every member computes the same name, so exactly one player is the
+// authority. Without a party we are our own leader.
 @addMethod(r_MultiplayerClient)
 public function WO_MonsterAuthority() : string
 {
-	var members : array<r_RemotePlayer>;
-	var best : string;
-	var i : int;
-
-	best = getUsername();
-
-	members = getPartyMembers();
-	for(i = 0; i < members.Size(); i += 1)
+	if(getInParty() && getJoinedParty() != "" && getJoinedParty() != "none")
 	{
-		if(members[i] && members[i].username != "" && StrCmp(members[i].username, best) < 0)
-		{
-			best = members[i].username;
-		}
+		return getJoinedParty();
 	}
-
-	return best;
+	return getUsername();
 }
 
 // --- sender: append our engaged monsters to the UPDATE4 payload ---
@@ -108,7 +97,7 @@ public function WO_GatherMonsterData() : string
 
 	maxMonsters = 6;
 
-	if(!thePlayer || !theGame.GetInGameConfigWrapper().GetVarValue('MPGhosts_Main', 'MPGhosts_MonsterSync'))
+	if(!thePlayer || (!WO_CoopActive() && !theGame.GetInGameConfigWrapper().GetVarValue('MPGhosts_Main', 'MPGhosts_MonsterSync')))
 	{
 		return " 0";
 	}
@@ -163,7 +152,7 @@ public function WO_HandleRemoteMonsters(gp : r_RemotePlayer)
 	var heading : float;
 	var authState : int;
 
-	if(!gp || !thePlayer || !theGame.GetInGameConfigWrapper().GetVarValue('MPGhosts_Main', 'MPGhosts_MonsterSync'))
+	if(!gp || !thePlayer || (!WO_CoopActive() && !theGame.GetInGameConfigWrapper().GetVarValue('MPGhosts_Main', 'MPGhosts_MonsterSync')))
 	{
 		return;
 	}

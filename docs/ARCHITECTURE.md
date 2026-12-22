@@ -39,6 +39,7 @@ recompiled by the game at launch when mod files change. Fork files under `local/
 | `liveMenus.ws` | menus do not pause the world while others are online |
 | `travelToPlayer.ws` | travel to a player from their map pin: ground landing, refused while they are in combat; map pins for players in other regions (click: "travel there first") |
 | `downed.ws` | lethal hit in a lobby with others knocks you down: revive (stand 2 m / 3 s, 30% HP), 30 s bleed-out, 15 s respawn at a partner (50% HP), vanilla death only when nobody else is in the lobby |
+| `authority.ws` | in a lobby with others the party leader (host) runs the enemies: leader reports positions + re-targets ghosts + relays hits; guests puppet matched copies and their own swings deal no damage |
 
 **Native imports** — the bridge
 `WitcherNativeBridge.asi` (upstream, rebuilt for Remastered) hooks the script VM
