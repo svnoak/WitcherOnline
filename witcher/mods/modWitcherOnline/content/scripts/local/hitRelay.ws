@@ -142,7 +142,11 @@ function ProcessAction(act : W3DamageAction)
 {
 	var client : r_MultiplayerClient;
 	var victimActor : CActor;
+	var attackerNpc : CNewNPC;
+	var byPuppet : bool;
+	var hpBefore : float;
 
+	byPuppet = false;
 	if(act && act.attacker)
 	{
 		victimActor = (CActor)act.victim;
@@ -151,9 +155,22 @@ function ProcessAction(act : W3DamageAction)
 			client = theGame.r_getMultiplayerClient();
 			if(client) client.WO_OnGhostHit(act);
 		}
+		else if(victimActor && victimActor == thePlayer)
+		{
+			client = theGame.r_getMultiplayerClient();
+			attackerNpc = (CNewNPC)act.attacker;
+			if(client && attackerNpc) byPuppet = client.WO_IsPuppet(attackerNpc);
+			if(byPuppet) hpBefore = thePlayer.GetStat(BCS_Vitality);
+		}
 	}
 
 	wrappedMethod(act);
+
+	// authority.ws relies on a puppet's swing hurting us; this line is the proof.
+	if(byPuppet)
+	{
+		WO_Dbg("Puppet: '" + attackerNpc.GetDisplayName() + "' HIT US, vitality " + FloatToStringPrec(hpBefore, 0) + " -> " + FloatToStringPrec(thePlayer.GetStat(BCS_Vitality), 0));
+	}
 }
 
 // --- receiver ---

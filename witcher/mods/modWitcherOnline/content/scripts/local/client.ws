@@ -6272,6 +6272,8 @@ statemachine class r_MultiplayerClient
         list += " ";
 
         // kill sync (see killSync.ws)
+        WO_FlushKillEvent();
+
         list += woKillSeq;
         list += " ";
 

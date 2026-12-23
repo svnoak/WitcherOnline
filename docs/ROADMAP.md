@@ -119,13 +119,12 @@ What the original plan asked for, and what we actually did:
 - ~~`killSync.ws` sent our kills/damage only for `IsMonster()`~~ — fixed 2026-10-24: now
   the attitude rule (`WO_IsNudgeableMonster`), evaluated before the wrapped event.
 
-- Kill/damage seq baseline swallows a sender's first non-zero event; bots should idle at
-  0 (dev channel already does). Consider aligning kill/dmg with the dev-channel rule.
-- `check-build.cmd` prints `'M' is not recognized` in the C++ step and still reports PASS;
-  find the unescaped character.
+- ~~Kill/damage seq baseline swallows a sender's first event~~ — fixed 2026-12-22, together
+  with area hits piling all their damage on one monster, all but the last kill of a 50 ms tick
+  being lost, and a killing blow also hurting a neighbour. Not yet run in-engine.
 - The `HandleRemoteDamage`/`FindSyncTarget` traces fire on every packet, not per event.
 - `start-testbot.cmd` still runs the bot in the foreground; the headless launch is
-  `java -cp server\tools WOTestBot 127.0.0.1 40000 AAABot < NUL > bot.log`.
+  `server\bin\testbot.exe 127.0.0.1 40000 AAABot < NUL > bot.log`.
 - Loot for mirrored kills (see Open questions). XP is already granted: verified 2026-10-24.
 - Downed (`downed.ws`) polish: the partner sees your ghost standing, not lying (no downed pose is
   synced); monsters on the partner's side keep targeting a downed ghost; Geralt stands up after the
@@ -133,6 +132,9 @@ What the original plan asked for, and what we actually did:
 
 ## Open questions
 
-- Multiple kills/damage events inside one 50 ms window: only the last is sent (coalesced). Fine so far; revisit if it matters.
+- Can a puppet's attack damage a guest? If not, guests are invulnerable in co-op, because the
+  hit relay is off there. Settled by the guest fight checklist in TESTING.md.
+- Fights away from the leader (over 40 m) are not synced at all: each game runs its own copy.
+- Kill and damage events are sent in one packet each; a lost datagram loses the event.
 - Cross-language parties: the name tie-breaker won't match, but proximity still does. Low priority.
 - Loot: a mirrored kill drops the monster's own loot on the observer's side? Not checked yet. XP is granted in full by vanilla, because the mirrored `Kill()` names thePlayer as attacker (verified 2026-10-24: +2 XP per level-1 wolf on each side).

@@ -28,7 +28,8 @@ negative indices for metadata (`-1` sender name, `-2` player id, `-4` local name
 | `UPDATE3` | 100 ms | gwent / trade | `wo_get3` | `WO_ApplyUpdate3` → `updatePlayerData3` |
 | `UPDATE4` | 50 ms | party / time / dialog / **sync** | `wo_get4` | `WO_ApplyUpdate4` → `updatePlayerData4` |
 
-Server forwarding: `MOVE` and `UPDATE4` are relayed on receipt; `UPDATE1/2/3` are
+Server forwarding: `MOVE` and `UPDATE4` are relayed on receipt (the Go server also repeats
+the last `UPDATE4` every 100 ms, in case the datagram was lost); `UPDATE1/2/3` are
 rebroadcast as last-value snapshots every 100 ms (see ARCHITECTURE.md).
 
 `A`/`B` suffixes: UPDATE1/2 are split into two halves (`half` marker in the payload)
@@ -104,7 +105,7 @@ and repeated every 15 s; receivers act only on a changed payload. Read-only: sho
 notification and a waypoint (only in the same area); `trackpartner` tracks it if found.
 
 Receiver rule for the monster block: only the **authority's** report is applied — the
-lexicographically-smallest username (`StrCmp`) among you + your party — and only by
+party leader's (`authority.ws`) — and only by
 non-authorities, same party, same area. Each entry is matched to the nearest unclaimed
 hostile within 25 m (sticky: a copy already bound to a report is preferred) and recorded
 as a target that expires after 2 s without refresh. What then happens to the target is
@@ -114,10 +115,12 @@ tick, capped at 0.25 m, X/Y only, deadzone 0.75 m, ignored above 30 m. See
 `monsterSync.ws`.
 
 Receiver rule for seq fields (kill, dmg, dev): the first packet seen from a player sets
-the **baseline** (not applied — avoids replaying pre-join events); only strictly
-increasing values after that are applied once each. The dev channel baselines on the
-first packet even when the seq is 0, so a sender that idles at 0 gets its first real
-command applied; kill/dmg still baseline on the first non-zero value.
+the **baseline**, even when the seq is 0 (not applied: avoids replaying pre-join events);
+only strictly increasing values after that are applied once each.
+
+Sender rule for kill and dmg: one of each per packet, the rest queue. Damage merges per
+monster, never across monsters. A killing blow is sent as a kill only, because damage that
+arrives after its monster died would be applied to the nearest neighbour.
 
 Both the client ASI's duplicate filter (identical UPDATE4 from the same sender is
 dropped before it reaches script) and the server's self-echo (your own UPDATE4 comes
@@ -137,8 +140,8 @@ and to `127.0.0.1`, port 40001. One tab-separated datagram, not part of the rela
 | 4 | players in the lobby | `2` |
 
 A joining game also sends the single word `WOINFO` to the relay port; an in-game host answers
-`WOINFO<TAB><host username>` (used to join the host's party automatically). The Java server
-ignores it.
+`WOINFO<TAB><host username>` (used to join the host's party automatically). The Go server
+answers with its `-host` name, or not at all without one.
 
 The lobby's address is the datagram's source address. Listeners ignore other tags or
 versions and forget a lobby 4 s after its last beacon. The relay itself speaks exactly the
@@ -160,4 +163,4 @@ before release.
 2. Add the matching `WO_Int/Str/Float(idx)` to the `WO_ApplyUpdateN` call.
 3. Add the parameter (as `optional`) to `updatePlayerDataN`.
 4. Update this table.
-5. If the test bot should emit it, extend its `UPDATEN` builder in `WOTestBot.java`.
+5. If the test bot should emit it, extend its `UPDATEN` builder in `server/testbot/bot.go`.

@@ -21,6 +21,17 @@ var woKillPos : Vector;
 @addField(r_MultiplayerClient)
 var woKillHint : string;
 
+// Kills not sent yet. UPDATE4 has room for one per packet, and a bomb or sign can kill
+// several monsters inside one 50 ms tick.
+@addField(r_MultiplayerClient)
+var woKillQueuePos : array<Vector>;
+
+@addField(r_MultiplayerClient)
+var woKillQueueHint : array<string>;
+
+@addField(r_MultiplayerClient)
+var woLastKillVictim : CActor;
+
 @addField(r_RemotePlayer)
 var woKillSeqSeen : bool;
 
@@ -52,9 +63,38 @@ function WO_KillHintFor(victim : CActor) : string
 @addMethod(r_MultiplayerClient)
 public function WO_RecordMonsterKill(victim : CActor)
 {
+	var i : int;
+
+	woKillQueuePos.PushBack(victim.GetWorldPosition());
+	woKillQueueHint.PushBack(WO_KillHintFor(victim));
+	woLastKillVictim = victim;
+
+	// The kill replaces any damage still queued for this monster. Sent after the kill, that
+	// damage would find the monster dead and land on its nearest neighbour instead.
+	for(i = woDmgQueue.Size() - 1; i >= 0; i -= 1)
+	{
+		if(woDmgQueue[i].victim == victim)
+		{
+			woDmgQueue.Erase(i);
+		}
+	}
+}
+
+// Called once per UPDATE4 gather (50ms): promotes the oldest queued kill to the
+// outgoing wire fields.
+@addMethod(r_MultiplayerClient)
+public function WO_FlushKillEvent()
+{
+	if(woKillQueuePos.Size() == 0)
+	{
+		return;
+	}
+
 	woKillSeq += 1;
-	woKillPos = victim.GetWorldPosition();
-	woKillHint = WO_KillHintFor(victim);
+	woKillPos = woKillQueuePos[0];
+	woKillHint = woKillQueueHint[0];
+	woKillQueuePos.Erase(0);
+	woKillQueueHint.Erase(0);
 }
 
 @addMethod(r_MultiplayerClient)
@@ -208,13 +248,13 @@ public function WO_HandleRemoteKill(gp : r_RemotePlayer, killSeq : int, killHint
 {
 	var killPos : Vector;
 
-	if(!gp || killSeq <= 0)
+	if(!gp)
 	{
 		return;
 	}
 
-	// First time we see this player's counter: take it as the baseline so
-	// stale kills from before we met are never replayed.
+	// First time we see this player's counter: take it as the baseline (0 included) so
+	// stale kills from before we met are never replayed, and their first kill counts.
 	if(!gp.woKillSeqSeen)
 	{
 		gp.woKillSeqSeen = true;
@@ -263,6 +303,7 @@ struct WO_SyncedDamageEvent
 	var pos : Vector;
 	var nameHint : string;
 	var amount : float;
+	var victim : CActor;
 }
 
 @addField(r_MultiplayerClient)
@@ -305,10 +346,11 @@ public function WO_RecordMonsterDamage(victim : CActor, amount : float)
 	nameHint = WO_KillHintFor(victim);
 	pos = victim.GetWorldPosition();
 
-	// Merge with a queued event for the same monster so rapid hits coalesce.
+	// Merge with a queued event for the same monster so rapid hits coalesce. The same actor,
+	// not the same name nearby: an area hit on a pack must stay one event per monster.
 	for(i = 0; i < woDmgQueue.Size(); i += 1)
 	{
-		if(woDmgQueue[i].nameHint == nameHint && VecDistance(woDmgQueue[i].pos, pos) < 3)
+		if(woDmgQueue[i].victim == victim)
 		{
 			woDmgQueue[i].amount += amount;
 			woDmgQueue[i].pos = pos;
@@ -324,6 +366,7 @@ public function WO_RecordMonsterDamage(victim : CActor, amount : float)
 	ev.pos = pos;
 	ev.nameHint = nameHint;
 	ev.amount = amount;
+	ev.victim = victim;
 	woDmgQueue.PushBack(ev);
 }
 
@@ -388,12 +431,10 @@ public function WO_HandleRemoteDamage(gp : r_RemotePlayer, dmgSeq : int, dmgHint
 	var dmgPos : Vector;
 	var myLeader : string;
 
-	if(!gp || dmgSeq <= 0)
+	if(!gp)
 	{
 		return;
 	}
-
-	WO_Dbg("HandleRemoteDamage: seq=" + dmgSeq + " from " + gp.username + " amount=" + FloatToStringPrec(dmgAmount, 0));
 
 	if(!gp.woDmgSeqSeen)
 	{
@@ -409,6 +450,7 @@ public function WO_HandleRemoteDamage(gp : r_RemotePlayer, dmgSeq : int, dmgHint
 	}
 
 	gp.woDmgSeqApplied = dmgSeq;
+	WO_Dbg("HandleRemoteDamage: seq=" + dmgSeq + " from " + gp.username + " amount=" + FloatToStringPrec(dmgAmount, 0));
 
 	if(!theGame.GetInGameConfigWrapper().GetVarValue('MPGhosts_Main', 'MPGhosts_KillSync'))
 	{
@@ -529,7 +571,8 @@ function OnTakeDamage( action : W3DamageAction )
 		{
 			total = action.processedDmg.vitalityDamage + action.processedDmg.essenceDamage;
 
-			if(total > 0)
+			// A killing blow is reported by OnDeath, which has already run at this point.
+			if(total > 0 && (this.IsAlive() || theGame.r_getMultiplayerClient().woLastKillVictim != this))
 			{
 				theGame.r_getMultiplayerClient().WO_RecordMonsterDamage(this, total);
 			}
