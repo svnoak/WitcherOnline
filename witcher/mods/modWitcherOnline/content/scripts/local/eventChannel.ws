@@ -277,6 +277,18 @@ public function WO_DispatchEvent(gp : r_RemotePlayer, seq : int, evType : string
 	{
 		WO_OnHitEvent(gp, seq, payload);
 	}
+	else if(evType == "cleared" || evType == "killed")
+	{
+		WO_OnClearedEvent(gp, evType, payload);
+	}
+	else if(evType == "need")
+	{
+		WO_OnNeedEvent(gp, payload);
+	}
+	else if(evType == "copy")
+	{
+		WO_OnCopyEvent(gp, payload);
+	}
 	else if(evType == "down" || evType == "up")
 	{
 		WO_OnDownEvent(gp, seq, evType, payload);

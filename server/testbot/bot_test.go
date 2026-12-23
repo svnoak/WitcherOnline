@@ -90,3 +90,30 @@ func TestMonsterHandover(t *testing.T) {
 		t.Fatal("a higher generation must take the monster back")
 	}
 }
+
+func TestAnswersNeed(t *testing.T) {
+	b := newBot("AAABot", func(string) {})
+	b.follow = "Kim"
+	b.command("spawnmon wolf 5 0")
+	fields := make([]string, 34)
+	fields[29], fields[30], fields[31], fields[32] = "77", "1", "need", "AAABot|"+b.mons[0].gid+"|none"
+	b.readEvents("Kim", fields, time.Now())
+	want := "Kim|" + b.mons[0].gid + `|characters\npc_entities\monsters\wolf_lvl1.w2ent|none`
+	if len(b.queue) != 1 || b.queue[0].kind != "copy" || b.queue[0].payload != want {
+		t.Errorf("queued %+v, want copy %s", b.queue, want)
+	}
+}
+
+func TestClearedPlaceClaimsMonsters(t *testing.T) {
+	b := newBot("AAABot", func(string) {})
+	now := time.Now()
+	b.packet("MOVE\t5\tKim\t1\t10\t20\t3\t1\t0\t0\t4", now)
+	b.command("cleared camp 0 0")
+	entry := "Kim-7-1\t1\tnone\twolf\t12\t20\t3\t90\t2\t1\tKim-7-2\t1\tnone\twolf\t900\t20\t3\t90\t2\t1"
+	f := strings.Split(strings.Repeat("0\t", 34)+"2\t"+entry, "\t")
+	b.readMonsters("Kim", f, now)
+	b.readMonsters("Kim", f, now)
+	if len(b.queue) != 2 || b.queue[0].kind != "cleared" || b.queue[1].payload != "Kim|Kim-7-1|camp" {
+		t.Errorf("queued %+v", b.queue)
+	}
+}

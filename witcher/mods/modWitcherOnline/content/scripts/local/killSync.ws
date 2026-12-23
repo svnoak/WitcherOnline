@@ -602,6 +602,7 @@ function OnDeath( damageAction : W3DamageAction )
 			if(eligible)
 			{
 				theGame.r_getMultiplayerClient().WO_RecordMonsterKill(this);
+				theGame.r_getMultiplayerClient().WO_RememberKill(this);   // clearedPlaces.ws
 			}
 		}
 	}

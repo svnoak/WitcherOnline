@@ -131,6 +131,8 @@ What the original plan asked for, and what we actually did:
 
 - Does a puppet's AI come back cleanly when it is taken over in mid-attack? (step 4 of the
   shared fight checklist)
-- Monsters that only one world has spawned stay invisible to the partner (rung 5).
+- What `GetReadableName()` returns for a camp monster: `clearedPlaces.ws` needs its template path
+  to create the partner's copy.
+- Created copies have their template's level, not the original's.
 - Cross-language parties: the name tie-breaker won't match, but proximity still does. Low priority.
 - Loot: a mirrored kill drops the monster's own loot on the observer's side? Not checked yet. XP is granted in full by vanilla, because the mirrored `Kill()` names thePlayer as attacker (verified 2026-10-24: +2 XP per level-1 wolf on each side).

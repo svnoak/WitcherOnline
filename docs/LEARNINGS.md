@@ -34,6 +34,10 @@ Read before touching scripts, the wire, or NPC AI. Newest at the bottom of each 
 - `CInputManager::IgnoreGameInput` became native (`import final function`); area API
   is name-based (see `areaCompat.ws`).
 
+- The vanilla scripts of 5.0x are published at
+  `github.com/ElementaryLewis/The-Witcher-3-Remastered-Changelog` (`scripts/`). Look up every
+  vanilla function there before using it; a wrong name costs a relaunch.
+
 ## Wire / transport
 
 - The client ASI **drops an inbound UPDATE3/UPDATE4 whose fields are byte-identical to

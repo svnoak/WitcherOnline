@@ -158,7 +158,19 @@ claim that both sides make at once, which steps 1 to 3 need.)
 9. **Area damage.** Hit three wolves of the bot's (`spawnmon` three times, `spawn wolf 3 8`) with one
    Igni: one `DMG report` per wolf, each with a different `#gid`.
 
-With two PCs, also check: both start hitting the same pack in the same second; one player walks
+10. **A place the partner cleared.** First `spawn wolf 2 20` and at once `killed wolf`: exactly one
+    dies (none if both had already noticed you: they are a shared fight by then).
+    Then `cleared`: the rest die within a few seconds (`World: … dies here too`), with the notice
+    "Your partner has already cleared this place" and no XP. The bot keeps that place cleared
+    until it is restarted.
+11. **A monster only the partner has.** No wolves near; bot: `lead`, `spawnmon wolf 6 0`. After 1.5 s
+    the bot logs `EVENT … need` and `copy`, your log `World: created 'Wolf'`, and the wolf stands
+    6 m beside you. `give` makes it a real enemy; `stopmon` before that removes it.
+12. **The real template.** Own a wolf (step 5, `take off`) and look for `cannot share … no template in`
+    when a partner needs it: it tells what the engine calls the template. Needs a second PC.
+
+With two PCs, take two saves where only one has cleared a bandit camp, a monster nest and a guarded
+treasure, and let the other walk there first alone, then together. Also check: both start hitting the same pack in the same second; one player walks
 100 m away and starts another fight; one player goes down in the middle of a fight.
 
 The puppet recipe itself was verified 2026-10-24 (mode 0: follow tree in

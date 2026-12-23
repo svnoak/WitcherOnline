@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -27,6 +28,12 @@ type monster struct {
 	act   int // 0 idle, 1 moving, 2 attacking, 3 dead
 	hp    float64
 	gone  time.Time // when it died; reported as dead for 2 s
+}
+
+// clearedPlace is a camp the bot pretends to have cleared in its own save.
+type clearedPlace struct {
+	marker string
+	x, y   float64
 }
 
 type bot struct {
@@ -70,6 +77,8 @@ type bot struct {
 	taking     bool              // accept monsters the player offers
 	theirs     map[string]string // last seen "gen offer" of each monster they run
 	jitter     bool
+	cleared    []clearedPlace
+	needed     map[string]bool // monsters of theirs we already asked about
 
 	// Reliable event channel (eventChannel.ws).
 	epoch, nextSeq           int
@@ -94,8 +103,8 @@ func newBot(name string, send func(string)) *bot {
 		killFields: "0\tnone\t0\t0\t0", dmgFields: "0\tnone\t0\t0\t0\t0",
 		seenKill: -1, seenDmg: -1,
 		devSeq: now % 100_000_000, devCmd: "none",
-		theirs: map[string]string{},
-		epoch:  1 + now%999_999, peerEpoch: -1,
+		theirs: map[string]string{}, needed: map[string]bool{},
+		epoch: 1 + now%999_999, peerEpoch: -1,
 	}
 }
 
@@ -216,6 +225,12 @@ func (b *bot) readMonsters(user string, f []string, now time.Time) {
 			}
 			continue
 		}
+		for _, c := range b.cleared {
+			if !b.needed[gid] && e[8] != "3" && math.Hypot(float(e[4])-c.x, float(e[5])-c.y) < 45 {
+				b.needed[gid] = true
+				b.queueEvent("need", user+"|"+gid+"|"+c.marker)
+			}
+		}
 		if b.taking && offer == b.name && e[8] != "3" {
 			logf("taking %s over (gen %d)", gid, gen+1)
 			b.mons = append(b.mons, &monster{
@@ -270,6 +285,14 @@ func (b *bot) readEvents(user string, f []string, now time.Time) {
 		return
 	}
 	logf("EVENT #%d from %s: %s %s", seq, user, kind, payload)
+
+	// They have no copy of a monster the bot runs: say how to create one, as a real
+	// game does (clearedPlaces.ws).
+	if need := strings.Split(payload, "|"); kind == "need" && len(need) == 3 && need[0] == b.name {
+		if m := b.monsterByHint("#" + need[1]); m != nil && m.act != 3 {
+			b.queueEvent("copy", user+"|"+m.gid+"|characters\\npc_entities\\monsters\\"+m.hint+"_lvl1.w2ent|none")
+		}
+	}
 }
 
 // captureGear copies the followed player's items (UPDATE1 fields 50-61): with none, the
@@ -438,6 +461,7 @@ const help = `commands:
   kill | dmg <amount> | killin <sec> | dmgin <sec> <amount> | assist on|off [amount]
   spawnmon [hint] [offX] [offY] [state] [heading] | monmove <x> <y> | monstate <0|1|2|3> | monheading <deg> | monhp <0..1> | stopmon
   take on|off   take over monsters the player offers
+  cleared [marker] [x] [y] | killed <monster> [x] [y]   report a cleared place or a kill at player + offset
   give          offer all the bot's monsters to the player
   hitme <amount> | questme [key] [objective...] | questlistme
   say <text>    show a message in the player's game
@@ -543,6 +567,18 @@ func (b *bot) command(line string) {
 	case "stopmon":
 		b.mons = nil
 		logf("stopped running monsters")
+	case "cleared", "killed":
+		// Tell the player's game that the bot cleared a marker or killed one monster.
+		if !b.hasPos {
+			logf("no position known yet")
+			return
+		}
+		what := arg(0, "bot_camp")
+		x, y := b.pos.x+number(1, 0), b.pos.y+number(2, 0)
+		b.queueEvent(verb, b.follow+"|"+what+"|"+num(x)+"|"+num(y)+"|"+num(b.pos.z))
+		if verb == "cleared" {
+			b.cleared = append(b.cleared, clearedPlace{what, x, y})
+		}
 	case "take":
 		b.taking = strings.EqualFold(arg(0, "on"), "on")
 		logf("taking offered monsters: %v", b.taking)

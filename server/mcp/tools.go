@@ -26,6 +26,9 @@ As the owner of a monster (the player's nearest copy of that name follows the bo
   monmove <x> <y> | monstate <0-3> | monheading <deg> | monhp <0..1>
   take on|off                        accept monsters the player's game hands over
   give                               hand the bot's monsters to the player
+As someone who was there before:
+  cleared [marker] [x] [y]           the bot cleared a camp at player + (x, y); the player's monsters there die
+  killed <monster> [x] [y]           the bot killed one monster there
 Quests: questme [key] [objective...], questlistme. Other: follow <name>, party <name>, gear on|off, lobbies, status, help.`
 
 const logArgs = `"source":{"type":"string","description":"game, server or a bot's name; default any"},"since":{"type":"integer","description":"only lines after this number; default: after the last line these tools showed you"}`
@@ -129,7 +132,7 @@ func (s *session) tools() []tool {
 			schema(logArgs + `,"pattern":{"type":"string","description":"regular expression to filter by"},"limit":{"type":"integer","default":150,"description":"newest lines to return"}`),
 			typed(logQuery{Limit: 150}, s.readLogs)},
 
-		{"wait_for_log", "Wait until a log line matches, then return everything that led up to it. Use it to follow a fight live: wait, react with bot_command, wait again. It also sees lines that arrived since you last read, so nothing is missed in between. In the game: \"Mon:\" (who runs which monster), \"Puppet:\", \"Aggro:\", \"HitRelay:\", \"KillSync:\", \"Downed:\".",
+		{"wait_for_log", "Wait until a log line matches, then return everything that led up to it. Use it to follow a fight live: wait, react with bot_command, wait again. It also sees lines that arrived since you last read, so nothing is missed in between. In the game: \"Mon:\" (who runs which monster), \"World:\" (cleared places and created copies), \"Puppet:\", \"Aggro:\", \"HitRelay:\", \"KillSync:\", \"Downed:\".",
 			schema(logArgs+`,"pattern":{"type":"string","description":"regular expression, e.g. Mon: (TAKE|claim)"},"timeout_seconds":{"type":"integer","default":45,"maximum":300}`, "pattern"),
 			typed(logQuery{Limit: 60, Timeout: 45}, s.waitForLog)},
 	}

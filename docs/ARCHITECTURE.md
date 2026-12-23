@@ -33,6 +33,7 @@ recompiled by the game at launch when mod files change. Fork files under `local/
 | `killSync.ws` | rungs 1–2.5: kill + damage mirroring, shared matcher `WO_FindSyncTarget`, `WO_Dbg` |
 | `monsterSync.ws` | table of shared monsters: claim, report, bind to our copy, hand over, take over |
 | `devCmd.ws` | test tooling: bot→game command channel (`spawn`, `dbg`, `monlist`, …) |
+| `clearedPlaces.ws` | no shadow fights: places one player cleared are cleared for both, missing monsters are created |
 | `monsterPuppet.ws` | moves and animates our copy of a monster someone else runs |
 | `playerType.ws` | Geralt or Ciri: the two bodies a player can have |
 | `areaCompat.ws` | Remastered area-name ↔ enum helpers |
@@ -109,8 +110,14 @@ Who a monster turns to is decided by `sharedAggro.ws` (distance, last hit, curre
 A claim, takeover or conflict is settled by the generation number, so there is no handshake
 to lose. Owner silent for 2 s (paused, left, walked off): the next player takes over.
 
-Limit: a monster can only be shared if both worlds have spawned it. Where a partner's world has
-no copy, that partner does not see it.
+A monster that only one world has is dealt with by `clearedPlaces.ws`. If the partner cleared that
+place, it dies here as well: the map markers of camps, nests and guarded treasures are stored
+as disabled in each save, so this includes places cleared long before the session. The
+partner's game reports them before we arrive. Otherwise the partner's game creates a copy of
+the monster, and it is shared like any other.
+
+Cleared monsters are killed, not removed, so quests, nests and markers react as in vanilla. This
+is saved: the place stays cleared in both saves.
 
 ## Data flow for a dev command (test tooling)
 

@@ -63,7 +63,7 @@ fork additions. Sender side is `wo_get4`; both must stay in lockstep with this t
 | **28** | str | **devCmd** (`verb\|arg\|arg…`, "none"; applied once per seq increase, same party only, while `WO_DevCommandsEnabled()`) |
 | **29** | int | **evEpoch** — reliable event channel (`eventChannel.ws`): sender's random per-launch id |
 | **30** | int | **evSeq** — seq of the event in this packet (0 = none); the sender repeats its oldest unacked event every packet |
-| **31** | str | **evType** — `hit` (relayed monster hit, `hitRelay.ws`), `quest` (tracked quest, `questShare.ws`), `qlist` (active quest list, `partyQuests.ws`), `focus` (party focus, `partyFocus.ws`), `down` / `up` (downed state, `downed.ws`); "none" |
+| **31** | str | **evType** — `hit` (relayed monster hit, `hitRelay.ws`), `quest` (tracked quest, `questShare.ws`), `qlist` (active quest list, `partyQuests.ws`), `focus` (party focus, `partyFocus.ws`), `down` / `up` (downed state, `downed.ws`), `cleared` / `killed` / `need` / `copy` (`clearedPlaces.ws`); "none" |
 | **32** | str | **evPayload** — type-specific, pipe-separated, no spaces; "none" |
 | **33** | str | **evAck** — `name:epoch:seq/…`: per sender, the highest seq this client applied; "none" |
 | **34** | int | **monCount** (0–8): monsters this sender owns (`monsterSync.ws`) |
@@ -88,6 +88,12 @@ or when no local copy is found.
 `status@title#status@title` or `-`, at most 8, status 1 active / 2 success / 3 failed; text with space → `~`,
 `|` → `/`, `;` → `,`, `^` → `'`, `#` → `+`, `@` → `a`). Sent when the active quest list changes (checked every 5 s)
 and every 60 s. The receiver shows it in the quest journal (`partyQuests.ws`).
+
+`cleared` payload: `to|marker|x|y|z`: a fight marker that is disabled in the sender's save, within
+150 m of `to`. `killed`: `to|hint|x|y|z`: one monster the sender killed there while `to` was away.
+`need`: `to|gid|marker`: the sender has no copy of `to`'s monster; marker is the place of the
+sender's that is cleared there, or `none`. The owner kills the monster if that marker is not
+cleared in its own world, else answers `copy`: `to|gid|template|appearance` (space sent as `~`).
 
 `down` payload: `1`. `up` payload: why the sender is standing again: `revived~by~<name>`, `respawned` or `died`
 (spaces sent as `~`). Receivers keep the set of downed partners

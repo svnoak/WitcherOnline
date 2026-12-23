@@ -24,6 +24,7 @@ class WO_Monster
 	var deadAt : float;        // when we first saw our copy dead, 0 = alive
 	var nextEval : float;      // owner: next target evaluation
 	var nextFix : float;       // others: next health correction or repeated kill
+	var created : bool;        // made by clearedPlaces.ws, not by this world
 	var selfForced : bool;     // owner: forced onto us right after a takeover
 
 	// the owner's latest report
@@ -137,6 +138,7 @@ public function WO_MonsterDrop(m : WO_Monster, why : string)
 		woMonDone.PushBack(m.gid);
 	}
 	woMons.Remove(m);
+	if(m.created && m.npc && m.npc.IsAlive()) m.npc.Destroy();
 }
 
 @addMethod(r_MultiplayerClient)
@@ -375,6 +377,7 @@ public function WO_TickRemoteMonster(m : WO_Monster, now : float)
 	}
 	if(!WO_IsNudgeableMonster(m.npc))
 	{
+		if(m.created && now - m.since < 1.0) return;   // just created, not hostile yet
 		WO_MonsterDrop(m, "no longer an enemy");
 		return;
 	}
@@ -498,7 +501,11 @@ public function WO_HandleRemoteMonsters(gp : r_RemotePlayer)
 			if(act == 3 || now < woMonNextBind) continue;
 			searched = true;
 			m = WO_MonsterBind(gid, gen, gp.username, WO_Str(base + 3), pos);
-			if(!m) continue;
+			if(!m)
+			{
+				WO_NoteMissing(gid, gen, gp.username, pos, now);
+				continue;
+			}
 		}
 
 		m.gen = gen;
@@ -525,6 +532,7 @@ public function WO_MonsterBind(gid : string, gen : int, sender : string, nameHin
 	var npc : CNewNPC;
 	var best : CNewNPC;
 	var other : WO_Monster;
+	var created : bool;
 	var bestDist : float;
 	var d : float;
 	var i : int;
@@ -556,10 +564,17 @@ public function WO_MonsterBind(gid : string, gen : int, sender : string, nameHin
 	if(!best) return NULL;
 
 	other = WO_MonsterByNpc(best);
-	if(other) WO_MonsterDrop(other, sender + " has the better claim");
+	if(other)
+	{
+		created = other.created;
+		other.created = false;   // the creature stays, only its identity changes
+		WO_MonsterDrop(other, sender + " has the better claim");
+	}
 
 	WO_Dbg("Mon: bind '" + best.GetDisplayName() + "' to " + gid + " of " + sender + " drift=" + FloatToStringPrec(bestDist, 1));
-	return WO_MonsterAdd(best, gid, gen, sender);
+	other = WO_MonsterAdd(best, gid, gen, sender);
+	other.created = created;
+	return other;
 }
 
 // Console: list the shared monsters in WitcherOnline.log.

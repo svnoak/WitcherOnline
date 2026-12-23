@@ -6332,6 +6332,7 @@ statemachine class r_MultiplayerClient
 
         WO_TickCoopAuthority(); // authority.ws: shared fights on/off with the lobby
         WO_TickMonsters();      // monsterSync.ws: run our monsters, puppet the others'
+        WO_TickClearedPlaces(); // clearedPlaces.ws: what one of us cleared is cleared for both
         WO_TickSharedAggro();   // sharedAggro.ws: monsters choose between us and party ghosts
         WO_TickDodgeWatch();    // hitRelay.ws: dodge grace window
         WO_TickLobbyParty();    // lobby.ws: join the lobby host's party automatically
