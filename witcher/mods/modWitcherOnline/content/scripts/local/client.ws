@@ -678,7 +678,7 @@ statemachine class r_MultiplayerClient
 
     public function hasActiveDialogChoices() : bool
     {
-        return dialogChoicesActive && dialogChoices.Size() > 0 && !NR_IsSceneInPreviewState();
+        return dialogChoicesActive && dialogChoices.Size() > 0;
     }
 
     public function getDialogChoices() : array<SSceneChoice>
@@ -2435,10 +2435,10 @@ statemachine class r_MultiplayerClient
     {
         var attach_rot : EulerAngles;
         var attach_vec : Vector;
-        var cpcPlayerType : ENR_PlayerType;
+        var woPlayerType : EWOPlayerType;
         var riderPlayer : r_RemotePlayer;
 
-        cpcPlayerType = NR_GetPlayerManager().GetCurrentPlayerType();
+        woPlayerType = WO_LocalPlayerType();
 
         riderPlayer = mpghosts_getPlayerFromActor(rider);
 
@@ -2447,8 +2447,8 @@ statemachine class r_MultiplayerClient
 
         destroyRiderHorseAnchor(rider, true);
 
-        if((rider == thePlayer && (cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)) 
-            || (riderPlayer && (riderPlayer.cpcPlayerType != ENR_PlayerGeralt && riderPlayer.cpcPlayerType != ENR_PlayerWitcher && riderPlayer.cpcPlayerType != ENR_PlayerUnknown)))
+        if((rider == thePlayer && (woPlayerType == WOPT_Ciri)) 
+            || (riderPlayer && (riderPlayer.woPlayerType == WOPT_Ciri)))
         {
             // is female
             attach_rot.Roll = 0.0f;
@@ -2575,7 +2575,7 @@ statemachine class r_MultiplayerClient
         }
         else
         {
-            if(player && (player.cpcPlayerType != ENR_PlayerGeralt && player.cpcPlayerType != ENR_PlayerWitcher && player.cpcPlayerType != ENR_PlayerUnknown))
+            if(player && (player.woPlayerType == WOPT_Ciri))
             {
                 attach_vec.X = 0.5f;
                 attach_vec.Y = 6.0f;
@@ -2591,7 +2591,7 @@ statemachine class r_MultiplayerClient
 
         if(rider != thePlayer && toAttach != thePlayer)
         {
-            if(player && (player.cpcPlayerType != ENR_PlayerGeralt && player.cpcPlayerType != ENR_PlayerWitcher && player.cpcPlayerType != ENR_PlayerUnknown))
+            if(player && (player.woPlayerType == WOPT_Ciri))
             {
 
             }
@@ -2667,15 +2667,12 @@ statemachine class r_MultiplayerClient
     {
         var m_popupData : W3ItemSelectionPopupData;
         var inventory : CInventoryComponent;
-        var cpcPlayerType : ENR_PlayerType;
         var player   : r_RemotePlayer;
 
         player = mpghosts_getPlayerFromActor(actor);
         if(!player)
             return;
 
-        cpcPlayerType = NR_GetPlayerManager().GetCurrentPlayerType();
-        
         inventory = new CInventoryComponent in theGame;
         
         if(inParty)
@@ -4083,11 +4080,10 @@ statemachine class r_MultiplayerClient
                                             lastHeavyAttackTime : float, lastDodgeTime : float, lastRollTime : float, isGuarded : bool, lastHit : float,
                                             lastParry : float, lastFinisher : float, finisherMonster : bool, signType : ESignType, lastSign : float, isSailing : bool, isMounted : bool,
                                             horseSpeed : float, aimingCrossbow : bool, isLadder : bool, currentState : name, bombSelected : bool, isAlive : bool,
-                                            lastEmote : int, lastEmoteTime : float, lastChatTime : float, lastChat : string, chillOutAnim : name, yaw : float, stamina : float, swirling : bool, rend : bool,
+                                            lastEmote : int, lastEmoteTime : float, lastChatTime : float, lastChat : string, yaw : float, stamina : float, swirling : bool, rend : bool,
                                             channeling : bool, menuName : string, lastActionTime : float, lastAction : EPlayerExplorationAction,
                                             steel : name, silver : name, armor : name, gloves : name, pants : name, boots : name, head : name, hair : name, steelScab : name, silverScab : name, crossbow : name, mask : name,
-                                            isRiding : bool, ridingPlayerId : int, outgoingTradeTo : string, outgoingTradeItem : name, outgoingTradePrice : int, outgoingTradeFlag : int, horseAppearance : string,
-                                            morphActive : bool, morphType : name, morphAppearance : name, morphRotation : float) 
+                                            isRiding : bool, ridingPlayerId : int, outgoingTradeTo : string, outgoingTradeItem : name, outgoingTradePrice : int, outgoingTradeFlag : int, horseAppearance : string) 
     {
         var i : int;
         var p : r_RemotePlayer;
@@ -4332,7 +4328,6 @@ statemachine class r_MultiplayerClient
         p.lastEmoteTime = lastEmoteTime;
         p.lastChatTime = lastChatTime;
         p.lastChat = lastChat;
-        p.chillOutAnim = chillOutAnim;
         p.yaw = yaw;
         p.stamina = stamina;
         p.swirling = swirling;
@@ -4349,10 +4344,6 @@ statemachine class r_MultiplayerClient
         p.outgoingTradeFlag = outgoingTradeFlag;
         p.horseAppearance = horseAppearance;
 
-        p.morphActive = morphActive;
-        p.morphType = morphType;
-        p.morphAppearance = morphAppearance;
-        p.morphRotation = morphRotation;
 
         p.eq_steel = steel;
         p.eq_silver = silver;
@@ -4373,8 +4364,7 @@ statemachine class r_MultiplayerClient
         }
     }
 
-    public function updatePlayerData2(serverPlayerId : int, idName : name, cpcPlayerType : ENR_PlayerType, cpcHead : name, cpcHair : string, cpcBody : string, cpcTorso : string, cpcArms : string, cpcGloves : string, cpcDress : string, cpcLegs : string, cpcShoes : string, cpcMisc : string,
-                                        cpcItem1 : string, cpcItem2 : string, cpcItem3 : string, cpcItem4 : string, cpcItem5 : string, cpcItem6 : string, cpcItem7 : string, cpcItem8 : string, cpcItem9 : string, cpcItem10 : string) 
+    public function updatePlayerData2(serverPlayerId : int, idName : name, woPlayerType : EWOPlayerType)
     {
         var p : r_RemotePlayer;
         var gp : r_RemotePlayer;
@@ -4398,7 +4388,7 @@ statemachine class r_MultiplayerClient
         }
 
         gp.lastUpdate = now;
-        gp.cpcPlayerType = cpcPlayerType;
+        gp.woPlayerType = woPlayerType;
 
         p = hm_getRemotePlayer(playersByServerId, serverPlayerId);
 
@@ -4409,30 +4399,7 @@ statemachine class r_MultiplayerClient
 
         p.lastUpdate = now;
 
-        //cpc
-        //p.cpcPlayerType = cpcPlayerType;
-        p.setCPCPlayerType(cpcPlayerType);
-        p.cpcHead = cpcHead;
-        p.cpcHair = cpcHair;
-        p.cpcBody = cpcBody;
-        p.cpcTorso = cpcTorso;
-        p.cpcArms = cpcArms;
-        p.cpcGloves = cpcGloves;
-        p.cpcDress = cpcDress;
-        p.cpcLegs = cpcLegs;
-        p.cpcShoes = cpcShoes;
-        p.cpcMisc = cpcMisc;
-
-        p.cpcItem1 = cpcItem1;
-        p.cpcItem2 = cpcItem2;
-        p.cpcItem3 = cpcItem3;
-        p.cpcItem4 = cpcItem4;
-        p.cpcItem5 = cpcItem5;
-        p.cpcItem6 = cpcItem6;
-        p.cpcItem7 = cpcItem7;
-        p.cpcItem8 = cpcItem8;
-        p.cpcItem9 = cpcItem9;
-        p.cpcItem10 = cpcItem10;
+        p.setPlayerType(woPlayerType);
     }
 
     public function updatePlayerData3(serverPlayerId : int, idName : name, outgoingGwentTo : string, outgoingGwentRequest : E_GwentRequest, outgoingGwentBet : int, outgoingGwentSeed : int, lastGwentAction : string, lastGwentActionTime : float, gwentData : string)
@@ -4698,7 +4665,7 @@ statemachine class r_MultiplayerClient
             }
             else
             {
-                if(!players[i].ghost.GetVisibility() && !players[i].morphActive)
+                if(!players[i].ghost.GetVisibility())
                 {
                     players[i].ghost.SetVisibility(true);
                 }
@@ -4898,16 +4865,16 @@ statemachine class r_MultiplayerClient
 		theGame.RequestMenu('PopupMenu', popup_data);
 	}
 
-    var lastPlayerType : ENR_PlayerType;
+    var lastPlayerType : EWOPlayerType;
     
     function checkPlayerChange()
     {
-        var cpcPlayerType : ENR_PlayerType;
+        var woPlayerType : EWOPlayerType;
         var i : int;
 
-        cpcPlayerType = NR_GetPlayerManager().GetCurrentPlayerType();  
+        woPlayerType = WO_LocalPlayerType();  
 
-        if(cpcPlayerType != lastPlayerType)
+        if(woPlayerType != lastPlayerType)
         {
             for(i = 0; i < players.Size(); i+=1)
             {
@@ -4917,7 +4884,7 @@ statemachine class r_MultiplayerClient
                 }
             }
             
-            lastPlayerType = cpcPlayerType;
+            lastPlayerType = woPlayerType;
         }
     }
 
@@ -5072,22 +5039,11 @@ statemachine class r_MultiplayerClient
         }
     }
 
-    protected var poly : bool;
-    protected var toMorph : name;
-
-    function setPoly(val : bool, type : name)
-    {
-        poly = val;
-        toMorph = type;
-    }
-
     function emoteMenu()
     {
         var m_popupData : W3ItemSelectionPopupData;
         var inventory : CInventoryComponent;
-        var cpcPlayerType : ENR_PlayerType;
 
-        cpcPlayerType = NR_GetPlayerManager().GetCurrentPlayerType();
         
         inventory = getEmoteInventory();
 
@@ -5112,9 +5068,9 @@ statemachine class r_MultiplayerClient
     function getEmoteInventory() : CInventoryComponent
     {
         var inventory : CInventoryComponent;
-        var cpcPlayerType : ENR_PlayerType;
+        var woPlayerType : EWOPlayerType;
 
-        cpcPlayerType = NR_GetPlayerManager().GetCurrentPlayerType();
+        woPlayerType = WO_LocalPlayerType();
         
         inventory = new CInventoryComponent in this;
         inventory.AddAnItem('wo_emote1', 1);
@@ -5167,7 +5123,7 @@ statemachine class r_MultiplayerClient
         inventory.AddAnItem('wo_emote51', 1);
         inventory.AddAnItem('wo_emote52', 1);
 
-        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+        if(woPlayerType == WOPT_Ciri)
         {
             inventory.AddAnItem('wo_emote55', 1);
             inventory.AddAnItem('wo_emote56', 1);
@@ -5203,19 +5159,6 @@ statemachine class r_MultiplayerClient
         return inventory;
     }
     
-    function getMorphInventory() : CInventoryComponent
-    {
-        var inventory : CInventoryComponent;
-        
-        inventory = new CInventoryComponent in this;
-        inventory.AddAnItem('wo_morph1', 1);
-        inventory.AddAnItem('wo_morph2', 1);
-        inventory.AddAnItem('wo_morph3', 1);
-        inventory.AddAnItem('wo_morph4', 1);
-
-        return inventory;
-    }
-
     private function findRiderHorseAnchor(rider : CActor) : int
     {
         var i : int;
@@ -5512,7 +5455,7 @@ statemachine class r_MultiplayerClient
             WO_Float(23), WO_Float(24), WO_Float(25), WO_Bool(26),
             (ESignType)WO_Int(27), WO_Float(28), WO_Bool(29), WO_Bool(30),
             WO_Float(31), WO_Bool(32), WO_Bool(33), WO_NameAt(34), WO_Bool(35), WO_Bool(36),
-            WO_Int(37), WO_Float(38), WO_Float(39), WO_Str(40), WO_NameAt(41),
+            WO_Int(37), WO_Float(38), WO_Float(39), WO_Str(40),
             WO_Float(42), WO_Float(43), WO_Bool(44), WO_Bool(45),
             WO_Bool(46), WO_Str(47), WO_Float(48),
             (EPlayerExplorationAction)WO_Int(49),
@@ -5520,8 +5463,7 @@ statemachine class r_MultiplayerClient
             WO_NameAt(54), WO_NameAt(55), WO_NameAt(56), WO_NameAt(57),
             WO_NameAt(58), WO_NameAt(59), WO_NameAt(60), WO_NameAt(61),
             WO_Bool(62), WO_Int(63), WO_Str(64), WO_NameAt(65),
-            WO_Int(66), WO_Int(67), WO_Str(68),
-            WO_Bool(69), WO_NameAt(70), WO_NameAt(71), WO_Float(72)
+            WO_Int(66), WO_Int(67), WO_Str(68)
         );
     }
     function WO_ApplyUpdate2()
@@ -5529,11 +5471,7 @@ statemachine class r_MultiplayerClient
         theGame.r_getMultiplayerClient().updatePlayerData2(
             WO_PlayerId(),
             WO_SenderName(),
-            (ENR_PlayerType)WO_Int(0),
-            WO_NameAt(1), WO_Str(2), WO_Str(3), WO_Str(4), WO_Str(5), WO_Str(6),
-            WO_Str(7), WO_Str(8), WO_Str(9), WO_Str(10),
-            WO_Str(11), WO_Str(12), WO_Str(13), WO_Str(14), WO_Str(15),
-            WO_Str(16), WO_Str(17), WO_Str(18), WO_Str(19), WO_Str(20));
+            (EWOPlayerType)WO_Int(0));
     }
 
     function WO_ApplyUpdate3()
@@ -5678,23 +5616,9 @@ statemachine class r_MultiplayerClient
 
         var horseAppearance : string;
 
-        var morphMap : NR_Map;
-        var morphActive : int;
-        var morphType : name;
-        var morphAppearance : name;
-
-        var transformedNPC : CActor;
-
         theGame.r_getMultiplayerClient().setUserId(playerId, username);
 
         inv = thePlayer.GetInventory();
-
-        transformedNPC = theGame.GetActorByTag('NR_TRANSFORM_NPC');
-        morphMap = NR_GetMagicManager().GetMap('none');
-
-        morphActive = morphMap.getI("nr_polymorphysm_active");
-        morphType = morphMap.getN("nr_polymorphysm_type");
-        morphAppearance = morphMap.getN("nr_polymorphysm_appearance");
 
         list += theGame.r_getMultiplayerClient().getInGame();
         list += " ";
@@ -5879,7 +5803,7 @@ statemachine class r_MultiplayerClient
         list += theGame.r_getMultiplayerClient().getChat();
         list += " _e ";
 
-        list += ((ChillOutStateCO_Action) Chill().State()).GetAnimation();
+        list += "none";   // field 41, unused: keeps menuName at index 47 for the client DLL
         list += " ";
 
         playerRotation = thePlayer.GetWorldRotation();
@@ -6083,214 +6007,16 @@ statemachine class r_MultiplayerClient
         }
         list += " ";
 
-        if(morphActive == 1)
-        {
-            list += "true";
-        }
-        else
-        {
-            list += "false";
-        }
-        list += " ";
-
-        if(morphType != '')
-        {
-            list += morphType;
-        }
-        else
-        {
-            list += "none";
-        }
-        list += " ";
-
-        if(morphAppearance != '')
-        {
-            list += morphAppearance;
-        }
-        else
-        {
-            list += "none";
-        }
-        list += " ";
-
-        if(transformedNPC && morphActive)
-        {
-            list += transformedNPC.GetBehaviorVariable('Editor_MovementRotation');
-        }
-        else
-        {
-            list += "0";
-        }
-        list += " ";
-
         WO_Send("wo "+wo_getMovementData()+list);
     }
 
     function wo_get2(playerId : int, username : string)
     {
-        var pos : Vector;
-        var list : string;
-        var inv : CInventoryComponent;
-        var user : string;
-        var i : int;
-        
-        // cpc
-        var templates : array< array<String> >;
-        var appearanceItems : array< array<String> >;
-        var heads : array< name >;
-        var curType : ENR_PlayerType;
-
         theGame.r_getMultiplayerClient().setUserId(playerId, username);
 
-        inv = thePlayer.GetInventory();
-        pos = thePlayer.GetWorldPosition();
-
-        user = theGame.r_getMultiplayerClient().getUsername();
-
-        // cpc
-        templates = NR_GetPlayerManager().m_appearanceTemplates;
-        appearanceItems = NR_GetPlayerManager().m_appearanceItems;
-        heads = NR_GetPlayerManager().mpghosts_GetHeads();
-
-        curType = NR_GetPlayerManager().GetCurrentPlayerType();
-
-        list += (int)curType;
-        list += " ";
-
-        if(heads[curType] != '')
-        {
-            list += heads[curType];
-        }
-        else
-        {
-            list += "none";
-        }
-        list += " ";
-
-        if(templates[curType][ENR_RSlotHair] != "")
-        {
-            list += templates[curType][ENR_RSlotHair];
-        }
-        else
-        {
-            list += "none";
-        }
-        list += " ";
-
-        if(templates[curType][ENR_RSlotBody] != "")
-        {
-            list += templates[curType][ENR_RSlotBody];
-        }
-        else
-        {
-            list += "none";
-        }
-        list += " ";
-
-        if(templates[curType][ENR_RSlotTorso] != "")
-        {
-            list += templates[curType][ENR_RSlotTorso];
-        }
-        else
-        {
-            list += "none";
-        }
-        list += " ";
-
-        if(templates[curType][ENR_RSlotArms] != "")
-        {
-            list += templates[curType][ENR_RSlotArms];
-        }
-        else
-        {
-            list += "none";
-        }
-        list += " ";
-
-        if(templates[curType][ENR_RSlotGloves] != "")
-        {
-            list += templates[curType][ENR_RSlotGloves];
-        }
-        else
-        {
-            list += "none";
-        }
-        list += " ";
-
-        if(templates[curType][ENR_RSlotDress] != "")
-        {
-            list += templates[curType][ENR_RSlotDress];
-        }
-        else
-        {
-            list += "none";
-        }
-        list += " ";
-
-        if(templates[curType][ENR_RSlotLegs] != "")
-        {
-            list += templates[curType][ENR_RSlotLegs];
-        }
-        else
-        {
-            list += "none";
-        }
-        list += " ";
-
-        if(templates[curType][ENR_RSlotShoes] != "")
-        {
-            list += templates[curType][ENR_RSlotShoes];
-        }
-        else
-        {
-            list += "none";
-        }
-        list += " ";
-
-        if(templates[curType][ENR_RSlotMisc] != "")
-        {
-            list += templates[curType][ENR_RSlotMisc];
-        }
-        else
-        {
-            list += "none";
-        }
-        list += " ";
-
-        list += "half ";
-
-        // cpc items
-        for(i = 0; i < 9; i+=1)
-        {
-            if(appearanceItems[curType][i] != "")
-            {
-                list += appearanceItems[curType][i];
-            }
-            else
-            {
-                list += "none";
-            }
-            list += " ";
-        }
-
-        if(NR_GetPlayerManager().IsRealEquipmentModeEnabled())
-        {
-            list += "EquipmentMode";
-        }
-        else
-        {
-            if(appearanceItems[curType][9] != "")
-            {
-                list += appearanceItems[curType][9];
-            }
-            else
-            {
-                list += "none";
-            }
-        }
-        list += " ";
-
-        WO_Send("wo2 "+wo_getMovementData()+list);
+        // Two halves, because the client DLL pairs UPDATE2A with UPDATE2B. The second
+        // half is a placeholder: everything else about our look travels in UPDATE1.
+        WO_Send("wo2 " + wo_getMovementData() + (int)WO_LocalPlayerType() + " half none");
     }
 
     function wo_get3(playerId : int, username : string)
@@ -6622,14 +6348,8 @@ statemachine class r_MultiplayerClient
     {
         var pos : Vector;
         var list : string;
-        var transformedNPC : CActor;
-        var morphMap : NR_Map;
-        var morphActive : int;
 
         pos = thePlayer.GetWorldPosition();
-        transformedNPC = theGame.GetActorByTag('NR_TRANSFORM_NPC');
-        morphMap = NR_GetMagicManager().GetMap('none');
-        morphActive = morphMap.getI("nr_polymorphysm_active");
 
         list += pos.X;
         list += " ";
@@ -6642,10 +6362,7 @@ statemachine class r_MultiplayerClient
         list += thePlayer.GetHeading();
         list += " ";
 
-        if(transformedNPC && morphActive)
-            list += transformedNPC.GetBehaviorVariable('Editor_MovementSpeed');
-        else
-            list += thePlayer.GetMovingAgentComponent().GetRelativeMoveSpeed();
+        list += thePlayer.GetMovingAgentComponent().GetRelativeMoveSpeed();
 
         list += " ";
         list += (int)WO_AreaNameToType(theGame.GetCommonMapManager().GetCurrentArea());
@@ -6921,15 +6638,15 @@ exec function trade(player : string)
 
 function mpghosts_emote(num : int)
 {
-    var cpcPlayerType : ENR_PlayerType;
+    var woPlayerType : EWOPlayerType;
     var anim : name;
     var force : bool;
     var loop : bool;
-    cpcPlayerType = NR_GetPlayerManager().GetCurrentPlayerType();
+    woPlayerType = WO_LocalPlayerType();
 
     if(num == 54 || num == 55)
     {
-        if(cpcPlayerType == ENR_PlayerGeralt || cpcPlayerType == ENR_PlayerWitcher || cpcPlayerType == ENR_PlayerUnknown)
+        if(woPlayerType != WOPT_Ciri)
         {
             return;
         }
@@ -6956,7 +6673,7 @@ function mpghosts_emote(num : int)
     }
     else if (num == 3)
     {
-        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+        if(woPlayerType == WOPT_Ciri)
         {
             anim = 'add_gesture_question_01';
         }
@@ -6971,7 +6688,7 @@ function mpghosts_emote(num : int)
     }
     else if (num == 5)
     {
-        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+        if(woPlayerType == WOPT_Ciri)
         {
             anim = 'high_standing_aggressive_gesture_decline_01';
         }
@@ -7046,7 +6763,7 @@ function mpghosts_emote(num : int)
     }
     else if (num == 20)
     {
-        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+        if(woPlayerType == WOPT_Ciri)
         {
             anim = 'woman_noble_lying_relaxed_on_grass_loop_03';
             loop = true;
@@ -7064,7 +6781,7 @@ function mpghosts_emote(num : int)
     }
     else if (num == 22)
     {
-        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+        if(woPlayerType == WOPT_Ciri)
         {
             anim = 'high_standing_determined_gesture_cough';
         }
@@ -7075,7 +6792,7 @@ function mpghosts_emote(num : int)
     }
     else if (num == 23)
     {
-        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+        if(woPlayerType == WOPT_Ciri)
         {
             anim = 'woman_work_standing_hands_crossed_loop_02';
             loop = true;
@@ -7088,7 +6805,7 @@ function mpghosts_emote(num : int)
     }
     else if (num == 24)
     {
-        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+        if(woPlayerType == WOPT_Ciri)
         {
             anim = 'q705_anarietta_standing_tense_gesture_angry';
         }
@@ -7103,7 +6820,7 @@ function mpghosts_emote(num : int)
     }
     else if (num == 26)
     {
-        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+        if(woPlayerType == WOPT_Ciri)
         {
             anim = 'ep1_mirror_sitting_on_shrine_gesture_explain_04';
         }
@@ -7115,7 +6832,7 @@ function mpghosts_emote(num : int)
     }
     else if (num == 27)
     {
-        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+        if(woPlayerType == WOPT_Ciri)
         {
             anim = 'man_fistfight_finisher_1_looser';
         }
@@ -7131,7 +6848,7 @@ function mpghosts_emote(num : int)
     }
     else if (num == 29)
     {
-        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+        if(woPlayerType == WOPT_Ciri)
         {
             anim = 'ep1_shani_sitting_sad_idle';
         }
@@ -7569,60 +7286,6 @@ state WO_Tick in r_MultiplayerClient
         this.GotoState('WO_ClientIdle');
 	}
 
-    latent function castPoly()
-    {
-        var nr_manager : NR_MagicManager = NR_GetMagicManager();
-        var action : NR_MagicSpecialPolymorphism;
-        var morphType : name;
-        var catNames : array<name>;
-        var foxNames : array<name>;
-        var finalMorph : name;
-
-        if(NR_GetPlayerManager().GetCurrentPlayerType() != ENR_PlayerSorceress)
-        {
-            return;
-        }
-
-        morphType = parent.toMorph;
-
-        if(morphType == 'fox')
-        {
-            finalMorph = 'cat';
-        }
-        else
-        {
-            finalMorph = morphType;
-        }
-
-        action = new NR_MagicSpecialPolymorphism in nr_manager;
-        action.drainStaminaOnPerform = false;
-        nr_manager.AddActionScripted(action);
-
-        action.RestoreFromSave();
-        action.animalType = finalMorph;
-
-        catNames.PushBack('cat_vanilla_01');
-        catNames.PushBack('cat_vanilla_02');
-        catNames.PushBack('cat_vanilla_03');
-        catNames.PushBack('cat_vanilla_04');
-        foxNames.PushBack('fox_red');
-        foxNames.PushBack('fox_silverish');
-        foxNames.PushBack('fox_black');
-
-        if(morphType == 'fox')
-        {
-            action.appearanceName = foxNames[ NR_GetRandomGenerator().next(foxNames.Size()) ];
-        }
-        else if(morphType == 'cat')
-        {
-            action.appearanceName = catNames[ NR_GetRandomGenerator().next(catNames.Size()) ];
-        }
-
-        action.OnInit();
-        action.OnPrepare();
-        action.OnPerform();
-    }
-
     entry function wo_tickEntry()
 	{
         while(true)
@@ -7648,12 +7311,6 @@ state WO_Tick in r_MultiplayerClient
             if(parent.inGwentGame)
             {
                 parent.gwentGameLoop();
-            }
-
-            if(parent.poly)
-            {
-                castPoly();
-                parent.poly = false;
             }
 
             parent.checkAlerts();
@@ -7692,90 +7349,6 @@ exec function bannedMsg()
 exec function notWhitelistedMsg()
 {
     theGame.r_getMultiplayerClient().setNotWhitelisted();
-}
-
-exec function unlockmagic()
-{
-	NR_GetMagicManager().SetActionSkillLevel(ENR_HandFx, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_Teleport, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_CounterPush, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_SpecialLumos, 1);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_SpecialWeatherChange, 1);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_LightAbstract, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_Slash, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_ThrowAbstract, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_Lightning, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_ProjectileWithPrepare, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_BombExplosion, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_Rock, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_RipApart, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_HeavyAbstract, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_FastTravelTeleport, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_SpecialShield, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_SpecialTornado, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_SpecialControl, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_SpecialMeteor, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_SpecialServant, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_SpecialLightningFall, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_SpecialField, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_SpecialMeteorFall, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_SpecialPolymorphism, 10);
-	NR_GetMagicManager().SetActionSkillLevel(ENR_WaterTrap, 10);
-}
-
-function mpghosts_morph(type : name)
-{
-    var morphMap : NR_Map;
-    var morphActive : int;
-    var cpcPlayerType : ENR_PlayerType;
-
-    if(theGame.r_getMultiplayerClient().isRiding() || thePlayer.IsUsingHorse(false))
-    {
-        mpghosts_playSound('gui_global_denied');
-        GetWitcherPlayer().DisplayHudMessage(GetLocStringById(2111114233));
-        return;
-    }
-
-    cpcPlayerType = NR_GetPlayerManager().GetCurrentPlayerType();  
-    morphMap = NR_GetMagicManager().GetMap('none');
-    morphActive = morphMap.getI("nr_polymorphysm_active");
-
-    if(cpcPlayerType == ENR_PlayerSorceress)
-    {
-        if(!morphActive)
-        {
-            theGame.r_getMultiplayerClient().setPoly(true, type);
-        }
-        else
-        {
-            mpghosts_playSound('gui_global_denied');
-            GetWitcherPlayer().DisplayHudMessage(GetLocStringById(2111114234));
-        }
-    }
-    else
-    {
-        mpghosts_playSound('gui_global_denied');
-        GetWitcherPlayer().DisplayHudMessage(GetLocStringById(2111114229));
-    }
-}
-exec function cat()
-{
-    mpghosts_morph('cat');
-}
-
-exec function fox()
-{
-    mpghosts_morph('fox');
-}
-
-exec function owl()
-{
-    mpghosts_morph('owl');
-}
-
-exec function crow()
-{
-    mpghosts_morph('crow');
 }
 
 function mpghosts_playSound(sound : name)

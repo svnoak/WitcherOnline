@@ -12,13 +12,13 @@ This fork targets **The Witcher 3: Wild Hunt — Remastered** (released 2026-09-
 | `leaderIndexToFaction()` removed from vanilla | Used by `remotePlayer.ws` | Re-added to the mod's `gwintManager.ws` (card-def faction lookup with the classic index-range fallback) |
 | New script VM internals | `WitcherNativeBridge.asi` for 4.04 doesn't hook 5.01 | Upstream [WitcherNativeBridge](https://github.com/rejuvenate7/WitcherNativeBridge) master supports Remastered (API v2, same ABI); vendored header bumped to `WNB_API_VERSION = 2` |
 
-The C++ client (`WitcherOnlineClient.asi`) and the Java server required **no code changes**.
+The C++ client (`WitcherOnlineClient.asi`) required **no code changes** for the port.
 
 ## Building
 
 - **Client**: VS 2022 Build Tools (C++ workload), `git submodule update --init client/asio`, then build `client\MultiplayerClient.vcxproj` Release|x64 → `client\build\Release\WitcherOnlineClient.asi`.
 - **Bridge**: build `WitcherNativeBridge.vcxproj` (master branch) Release|x64 → `WitcherNativeBridge.asi`.
-- **Server**: any JDK 17+: `javac -d out src/*.java` then `jar cfm WitcherServer.jar src/META-INF/MANIFEST.MF -C out .`
+- **Server**: Go 1.24+: `cd server` then `go build -o bin/ .` (standard library only, see `server/README.md`)
 
 ## Installing (per machine)
 
@@ -35,14 +35,12 @@ mods\modWitcherOnline\                (from witcher\mods)
 dlc\dlcWitcherOnline\                 (from witcher\dlc)
 ```
 
-Required companion mods (install Remastered-compatible versions from Nexus — the scripts will not compile without them):
-
-- Custom Player Characters — e.g. [CPC 5.0.1 Remastered Fixed](https://www.nexusmods.com/witcher3/mods/13370)
-- Chill Out (check for a Remastered-compatible build)
+No companion mods are needed. Custom Player Characters and Chill Out used to be required;
+nothing references them any more (`docs/ARCHITECTURE.md`, "No other mods").
 
 ## Running
 
-- Host: `java -jar server\WitcherServer.jar` (UDP 40000; forward that port to play over the internet), clients set `<ServerIP>` in `bin\WitcherOnline\config.xml`.
+- Host: `start-server.cmd`, or `server\bin\server.exe`, (UDP 40000; forward that port to play over the internet), clients set `<ServerIP>` in `bin\WitcherOnline\config.xml`.
 
 ## New in this fork: party monster kill sync
 

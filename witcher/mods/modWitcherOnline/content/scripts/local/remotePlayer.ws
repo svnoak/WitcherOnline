@@ -124,10 +124,6 @@ statemachine class r_RemotePlayer
     public var isAnimPlaying : bool;
     public var currentType : name;
 
-    public var chillOutAnim : name; 
-    public var lastChillOutAnim : name; 
-    public var lastChillOut : bool;
-    public var chillRequeueLead : float;
     public var holdingTorch : bool;
 
     public var lastRoll : bool;
@@ -202,82 +198,24 @@ statemachine class r_RemotePlayer
     public var last_eq_crossbow : name;
     public var last_eq_mask : name;
 
-    // cpc
-    public var cpcPlayerType : ENR_PlayerType;
-    public var cpcHead : name;
-    public var cpcHair : string;
-    public var cpcBody : string;
-    public var cpcTorso : string;
-    public var cpcArms : string;
-    public var cpcGloves : string;
-    public var cpcDress : string;
-    public var cpcLegs : string;
-    public var cpcShoes : string;
-    public var cpcMisc : string;
-    public var cpcItem1 : string;
-    public var cpcItem2 : string;
-    public var cpcItem3 : string;
-    public var cpcItem4 : string;
-    public var cpcItem5 : string;
-    public var cpcItem6 : string;
-    public var cpcItem7 : string;
-    public var cpcItem8 : string;
-    public var cpcItem9 : string;
-    public var cpcItem10 : string;
+    // WOPT_Geralt or WOPT_Ciri (playerType.ws)
+    public var woPlayerType : EWOPlayerType;
+    public var lastWoPlayerType : EWOPlayerType;
 
-    public var lastcpcPlayerType : ENR_PlayerType;
-
-    public var lastcpcHead : name;
-    public var lastcpcHair : string;
-    public var lastcpcBody : string;
-    public var lastcpcTorso : string;
-    public var lastcpcArms : string;
-    public var lastcpcGloves : string;
-    public var lastcpcDress : string;
-    public var lastcpcLegs : string;
-    public var lastcpcShoes : string;
-    public var lastcpcMisc : string;
-    public var lastcpcItem1 : string;
-    public var lastcpcItem2 : string;
-    public var lastcpcItem3 : string;
-    public var lastcpcItem4 : string;
-    public var lastcpcItem5 : string;
-    public var lastcpcItem6 : string;
-    public var lastcpcItem7 : string;
-    public var lastcpcItem8 : string;
-    public var lastcpcItem9 : string;
-    public var lastcpcItem10 : string;
-
-    public var cpcHairTemp : CEntityTemplate;
-    public var cpcBodyTemp : CEntityTemplate;
-    public var cpcTorsoTemp : CEntityTemplate;
-    public var cpcArmsTemp : CEntityTemplate;
-    public var cpcGlovesTemp : CEntityTemplate;
-    public var cpcDressTemp : CEntityTemplate;
-    public var cpcLegsTemp : CEntityTemplate;
-    public var cpcShoesTemp : CEntityTemplate;
-    public var cpcMiscTemp : CEntityTemplate;
-    public var cpcItem1Temp : CEntityTemplate;
-    public var cpcItem2Temp : CEntityTemplate;
-    public var cpcItem3Temp : CEntityTemplate;
-    public var cpcItem4Temp : CEntityTemplate;
-    public var cpcItem5Temp : CEntityTemplate;
-    public var cpcItem6Temp : CEntityTemplate;
-    public var cpcItem7Temp : CEntityTemplate;
-    public var cpcItem8Temp : CEntityTemplate;
-    public var cpcItem9Temp : CEntityTemplate;
-    public var cpcItem10Temp : CEntityTemplate;
+    // Ciri's base-game head, hair and body, added to the female ghost
+    public var ciriHeadTemp : CEntityTemplate;
+    public var ciriHairTemp : CEntityTemplate;
+    public var ciriBodyTemp : CEntityTemplate;
 
     public var hideBody : bool;
     public var headOverride : bool;
     public var hideHair : bool;
 
     public var nextOnelinerEnsureAt : float;
-    public var cpcNeedsRebuild : bool;
+    public var bodyNeedsRebuild : bool;
 
     public var horse : CActor;
     public var boat : CActor;
-    public var morph : CActor;
 
     public var horseAppearance : string;
     public var prevEmote : int;
@@ -286,10 +224,6 @@ statemachine class r_RemotePlayer
     public var playerNum : int;
     default playerNum = -1;
 
-    public var morphActive : bool;
-    public var morphType : name;
-    public var morphAppearance : name;
-    public var morphRotation : float;
 
     public var gwentGame : r_GwentGame;
     public var lastGwentAction : string;
@@ -332,11 +266,7 @@ statemachine class r_RemotePlayer
     public var health : float;
     default health = 1;
 
-    private var chillOutNPCCleanupAt : float;
-    private var chillOutNPCCleanupInterval : float;
 
-    default chillOutNPCCleanupAt = -999;
-    default chillOutNPCCleanupInterval = 1.0;
 
     protected var npcAdjustorDelay : float;
     default npcAdjustorDelay = 0.4;
@@ -347,8 +277,6 @@ statemachine class r_RemotePlayer
     protected var boatAdjustorDelay : float;
     default boatAdjustorDelay = 0.4;
 
-    protected var morphAdjustorDelay : float;
-    default morphAdjustorDelay = 0.4;
 
     public function setDeck(val : SDeckDefinition)
     {
@@ -383,14 +311,14 @@ statemachine class r_RemotePlayer
         appearanceComponent.ExcludeAppearanceTemplate(temp);
     }
 
-    private function updateCPC()
+    private function updateBody()
     {
-        if(NR_GetPlayerManager().IsPlayerTypeChangeLocked() || theGame.IsDialogOrCutscenePlaying() || thePlayer.IsInNonGameplayCutscene() || !ghost)
+        if(theGame.IsDialogOrCutscenePlaying() || thePlayer.IsInNonGameplayCutscene() || !ghost)
             return;
         
-        if(this.GetCurrentStateName() != 'WO_UpdateCPC')
+        if(this.GetCurrentStateName() != 'WO_UpdateBody')
         {
-            this.GotoState('WO_UpdateCPC');
+            this.GotoState('WO_UpdateBody');
         }
     }
 
@@ -468,9 +396,6 @@ statemachine class r_RemotePlayer
                 return;
             }
         }
-
-        if(type == 'chillout' && animQueue.Size() >= 1) 
-            return;
 
         if (animQueue.Size() >= 3) 
             return;
@@ -615,7 +540,7 @@ statemachine class r_RemotePlayer
                 || t == 'movement_idle' || t == 'movement_slow_walk' || t == 'movement_walk' || t == 'movement_run' || t == 'movement_sprint'
                 || t == 'sword_movement_idle' || t == 'sword_movement_slow_walk' || t == 'sword_movement_walk' || t == 'sword_movement_run' || t == 'sword_movement_sprint'
                 || t == 'ladder_up' || t == 'ladder_down' || t == 'bomb'
-                || t == 'chillout' || t == 'slide' || t == 'swirl');
+                || t == 'slide' || t == 'swirl');
     }
 
     private function IsProtected(t : name) : bool
@@ -1076,12 +1001,11 @@ statemachine class r_RemotePlayer
 
         resetStates();
 
-        chillRequeueLead = 0.12;
         outgoingTradeFlag = -1;
         
         smoothNext = true;
 
-        lastcpcPlayerType = ENR_PlayerGeralt;
+        lastWoPlayerType = WOPT_Geralt;
     }
 
     protected function ClassifyMoveDirRelativeToCamera(entpos : Vector, targpos : Vector, camYawDeg : float) : name
@@ -1131,7 +1055,7 @@ statemachine class r_RemotePlayer
 
         initSmooth = false;
 
-        if(cpcPlayerType == ENR_PlayerGeralt || cpcPlayerType == ENR_PlayerWitcher || cpcPlayerType == ENR_PlayerUnknown)
+        if(woPlayerType != WOPT_Ciri)
         {
             ghost = (CActor)theGame.CreateEntity(theGame.r_getMultiplayerClient().getMaleTemp(), pos, rot, true, true, false, PM_DontPersist );
         }
@@ -1162,13 +1086,13 @@ statemachine class r_RemotePlayer
         ids = inv.AddAnItem('Torch_work', 1); 
         ghost.EquipItem(ids[0]);
 
-        if(cpcPlayerType == ENR_PlayerCiri)
+        if(woPlayerType == WOPT_Ciri)
         {
             ids = inv.AddAnItem('Zireael Sword', 1); 
         }
 
         ensureOneliners();
-        cpcNeedsRebuild = true;
+        bodyNeedsRebuild = true;
 
         resetStates();
     }
@@ -1289,12 +1213,6 @@ statemachine class r_RemotePlayer
         {
             boat.Destroy();
             boat = NULL;
-        }
-
-        if(morph)
-        {
-            morph.Destroy();
-            morph = NULL;
         }
 
         lastMounted = false;
@@ -1430,7 +1348,7 @@ statemachine class r_RemotePlayer
 
         if (!isInRange())
         {
-            if(ghost || horse || boat || morph)
+            if(ghost || horse || boat)
             {
                 despawn();
             }
@@ -1454,14 +1372,13 @@ statemachine class r_RemotePlayer
         }
 
         updateAnimState();
-        updateChillOut();
         updateGeraltAnims();
         updateHeldItems();
         updateEquippedItems();
         playEmotes();
         updateMenuStatus();
         updateChat();
-        updateCPC();
+        updateBody();
 
         checkRidingAttachment();
         moveEntity(ghost, pos);
@@ -1480,171 +1397,6 @@ statemachine class r_RemotePlayer
         {
             theGame.r_getMultiplayerClient().disconnect(id);
             theGame.r_getMultiplayerClient().disconnectGlobal(id);
-        }
-    }
-
-    private function scheduleChillOutNPCCleanup()
-    {
-        chillOutNPCCleanupAt = theGame.GetEngineTimeAsSeconds() + 0.75;
-    }
-
-    private function updateChillOutNPCCleanup()
-    {
-        var now : float;
-
-        if(chillOutAnim == '')
-        {
-            chillOutNPCCleanupAt = -999;
-            return;
-        }
-
-        if(lastMoveDir != 'none')
-        {
-            return;
-        }
-
-        now = theGame.GetEngineTimeAsSeconds();
-
-        if(chillOutNPCCleanupAt < 0)
-        {
-            chillOutNPCCleanupAt = now + 0.75;
-            return;
-        }
-
-        if(now < chillOutNPCCleanupAt)
-        {
-            return;
-        }
-
-        despawnNearbyChillOutNPCs();
-
-        chillOutNPCCleanupAt = now + chillOutNPCCleanupInterval;
-    }
-
-    private function despawnNearbyChillOutNPCs()
-    {
-        var npc : CNewNPC;
-        var i : int;
-        var ents : array<CGameplayEntity>;
-        var scanPos : Vector;
-        var radius : float;
-        var tags : array<name>;
-
-        radius = 0.65;
-
-        if(!ghost)
-        {
-            return;
-        }
-
-        scanPos = ghost.GetWorldPosition();
-
-        FindGameplayEntitiesInSphere(ents, scanPos, radius, 20,,,,'CNewNPC');
-
-        for(i = 0; i < ents.Size(); i += 1)
-        {
-            npc = (CNewNPC)ents[i];
-
-            if(!npc)
-            {
-                continue;
-            }
-
-            if(npc == ghost)
-            {
-                continue;
-            }
-
-            if(npc == thePlayer)
-            {
-                continue;
-            }
-
-            tags = npc.GetTags();
-
-            if(tags.Size() > 0)
-            {
-                continue;
-            }
-
-            if(!npc.IsHuman())
-            {
-                continue;
-            }
-
-            if(!npc.GetVisibility())
-            {
-                continue;
-            }
-
-            if(!npc.GetGameplayVisibility())
-            {
-                continue;
-            }
-
-            if(npc.IsVIP())
-            {
-                continue;
-            }
-
-            npc.Destroy();
-        }
-    }
-
-    private function updateChillOut()
-    {
-        var chillDur : float;
-        var now : float = theGame.GetEngineTimeAsSeconds();
-
-        if ((now - theGame.r_getMultiplayerClient().getSpawnTime()) < 2) return;
-
-        if (chillOutAnim != '')
-        {
-            ghost.GetMovingAgentComponent().SetEnabledFeetIK(false, 0.0);
-
-            chillDur = theGame.r_getMultiplayerClient().findChillDuration(chillOutAnim);
-
-            if (!lastChillOut)
-            {
-                queueAnim(chillOutAnim, chillDur, 0.3, 0, 'chillout', true);
-                lastChillOutAnim = chillOutAnim;
-                lastChillOut = true;
-                scheduleChillOutNPCCleanup();
-                return;
-            }
-
-            if (lastChillOutAnim != chillOutAnim)
-            {
-                queueAnim(chillOutAnim, chillDur, 0.3, 0, 'chillout', true);
-                lastChillOutAnim = chillOutAnim;
-                scheduleChillOutNPCCleanup();
-                return;
-            }
-
-            if(chillDur != 1)
-            {
-                queueAnim(chillOutAnim, chillDur, 0.0001, 0, 'chillout');
-            }
-
-            updateChillOutNPCCleanup();
-        }
-        else
-        {
-            chillOutNPCCleanupAt = -999;
-
-            if (lastChillOut)
-            {
-                stopAllAnims();
-                theGame.r_getMultiplayerClient().unmountItems(ghost);
-                lastJumpTime = 99;
-                lastChillOut = false;
-                smoothNext = true;
-            }
-
-            if(!ghost.GetMovingAgentComponent().GetEnabledFeetIK())
-            {
-                ghost.GetMovingAgentComponent().SetEnabledFeetIK(true, 0.0);
-            }
         }
     }
 
@@ -1800,7 +1552,7 @@ statemachine class r_RemotePlayer
             }
             else if (lastEmote == 3)
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('add_gesture_question_01', 3.27, 0.4, 0, 'emote', true);
                 }
@@ -1815,7 +1567,7 @@ statemachine class r_RemotePlayer
             }
             else if (lastEmote == 5)
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('high_standing_aggressive_gesture_decline_01', 3.7, 0.4, 0, 'emote', true);
                 }
@@ -1882,7 +1634,7 @@ statemachine class r_RemotePlayer
             }
             else if (lastEmote == 20)
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('woman_noble_lying_relaxed_on_grass_loop_03', 11.2, 0, 0, 'emote', true, true);
                 }
@@ -1897,7 +1649,7 @@ statemachine class r_RemotePlayer
             }
             else if (lastEmote == 22)
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('high_standing_determined_gesture_cough', 4.37, 0.4, 0, 'emote', true);
                 }
@@ -1908,7 +1660,7 @@ statemachine class r_RemotePlayer
             }
             else if (lastEmote == 23)
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('woman_work_standing_hands_crossed_loop_02', 5.43, 0, 0, 'emote', true, true);
                 }
@@ -1919,7 +1671,7 @@ statemachine class r_RemotePlayer
             }
             else if (lastEmote == 24)
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('q705_anarietta_standing_tense_gesture_angry', 11.43, 0.4, 0, 'emote', true);
                 }
@@ -1934,7 +1686,7 @@ statemachine class r_RemotePlayer
             }
             else if (lastEmote == 26)
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('ep1_mirror_sitting_on_shrine_gesture_explain_04', 9.37, 0.4, 0, 'emote', true);
                 }
@@ -1945,7 +1697,7 @@ statemachine class r_RemotePlayer
             }
             else if (lastEmote == 27)
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('man_fistfight_finisher_1_looser', 2.10, 0.4, 0, 'emote', true);
                 }
@@ -1960,7 +1712,7 @@ statemachine class r_RemotePlayer
             }
             else if (lastEmote == 29)
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('ep1_shani_sitting_sad_idle', 3.23, 0, 0, 'emote', true, true);
                 }
@@ -2145,7 +1897,7 @@ statemachine class r_RemotePlayer
 
     private function fixGeraltAppearance()
     {
-        if(cpcPlayerType != ENR_PlayerGeralt)
+        if(woPlayerType != WOPT_Geralt)
         {
             giveBodyItem(true, 'Body feet 01');
             giveBodyItem(true, 'Body palms 01');
@@ -2887,7 +2639,7 @@ statemachine class r_RemotePlayer
         {
             if(heldItem == "silver" || heldItem == "steel")
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('combat_locomotion_man_geralt_ex_idle', 5.25, 0.4, 0, 'sword_movement_idle', true);
                 }
@@ -2898,7 +2650,7 @@ statemachine class r_RemotePlayer
             }
             else
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('locomotion_idle', 5.27, 0.4, 0, 'movement_idle', true);
                 }
@@ -2920,12 +2672,6 @@ statemachine class r_RemotePlayer
             return;
         }
 
-        if(lastChillOut || chillOutAnim != '')
-        {
-            lastIdleAnim = theGame.GetEngineTimeAsSeconds();
-            return;
-        }
-
         inv = ghost.GetInventory();
 
         bombActive = (currentState == 'AimThrow' && bombSelected);
@@ -2940,7 +2686,7 @@ statemachine class r_RemotePlayer
         {
             if(heldItem == "silver" || heldItem == "steel")
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     if(lastAnim == 'combat_locomotion_man_geralt_ex_idle')
                     {
@@ -2965,7 +2711,7 @@ statemachine class r_RemotePlayer
             }
             else
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     if(lastAnim == 'locomotion_idle')
                     {
@@ -2995,7 +2741,7 @@ statemachine class r_RemotePlayer
         {
             if(heldItem == "silver" || heldItem == "steel")
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                 }
                 else
@@ -3018,7 +2764,7 @@ statemachine class r_RemotePlayer
             }
             else
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                 }
                 else
@@ -3087,7 +2833,7 @@ statemachine class r_RemotePlayer
                         }
                         else if(lastMovementType == 'sword_run')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 queueAnim('combat_locomotion_run_cycle_fast_forward_triple_01', 1.8, 0, 0, 'sword_movement_run');
                             }
@@ -3098,7 +2844,7 @@ statemachine class r_RemotePlayer
                         }
                         else if(lastMovementType == 'sword_slow_walk')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 queueAnim('combat_locomotion_walk_cycle_slow_forward_triple_01', 3, 0, 0, 'sword_movement_slow_walk');
                             }
@@ -3109,7 +2855,7 @@ statemachine class r_RemotePlayer
                         }
                         else if(lastMovementType != 'sword_idle')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 queueAnim('combat_locomotion_walk_cycle_fast_forward_triple_01', 2.6, 0, 0, 'sword_movement_walk');
                             }
@@ -3123,7 +2869,7 @@ statemachine class r_RemotePlayer
 
                     if(lastAnim == 'dialogue_jump_idle' || smoothNext || isLastNonSwordMovement())
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_man_geralt_ex_idle', 5.25, 0.4, 0, 'sword_movement_idle', true);
                         }
@@ -3138,7 +2884,7 @@ statemachine class r_RemotePlayer
 
                     if(smoothDelayedNext)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_man_geralt_ex_idle', 5.25, 0.4, 0, 'sword_movement_idle');
                         }
@@ -3154,7 +2900,7 @@ statemachine class r_RemotePlayer
 
                     if(lastMovementType == 'sword_sprint')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_sprint_rightforward_to_idle', 1.9, 0.2, 0, 'none', true);
                             queueAnim('combat_locomotion_man_geralt_ex_idle', 5.25, 0.7, 0, 'sword_movement_idle');
@@ -3167,7 +2913,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(lastMovementType == 'sword_walk' || lastMovementType == 'sword_slow_walk')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_walk_rightup_to_idle', 1.5, 0.2, 0, 'none', true);
                             queueAnim('combat_locomotion_man_geralt_ex_idle', 5.25, 0.7, 0, 'sword_movement_idle');
@@ -3181,7 +2927,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(lastMovementType == 'sword_run')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_run_rightup_to_idle', 1.1, 0.2, 0, 'none', true);
                             queueAnim('combat_locomotion_man_geralt_ex_idle', 5.25, 0.7, 0, 'sword_movement_idle');
@@ -3195,7 +2941,7 @@ statemachine class r_RemotePlayer
                     }
                     else
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_man_geralt_ex_idle', 5.25, 0, 0, 'sword_movement_idle');
                         }
@@ -3210,7 +2956,7 @@ statemachine class r_RemotePlayer
                 {
                     if(lastAnim == 'dialogue_jump_idle' || smoothNext || isLastNonSwordMovement())
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_walk_cycle_slow_forward_triple_01', 3, 0.4, 0, 'sword_movement_slow_walk', true);
                         }
@@ -3225,7 +2971,7 @@ statemachine class r_RemotePlayer
 
                     if(smoothDelayedNext)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_walk_cycle_slow_forward_triple_01', 3, 0.4, 0, 'sword_movement_slow_walk');
                         }
@@ -3241,7 +2987,7 @@ statemachine class r_RemotePlayer
 
                     if(lastMovementType == 'sword_run' || lastMovementType == 'sword_sprint' ||lastMovementType == 'sword_idle' || lastMovementType == 'sword_walk' || lastAnim == 'dialogue_jump_idle')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_walk_cycle_slow_forward_triple_01', 3, 0.4, 0, 'sword_movement_slow_walk');
                         }
@@ -3252,7 +2998,7 @@ statemachine class r_RemotePlayer
                     }
                     else
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_walk_cycle_slow_forward_triple_01', 3, 0, 0, 'sword_movement_slow_walk');
                         }
@@ -3268,7 +3014,7 @@ statemachine class r_RemotePlayer
                 {
                     if(lastAnim == 'dialogue_jump_idle' || smoothNext || isLastNonSwordMovement())
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_walk_cycle_fast_forward_triple_01', 2.6, 0.4, 0, 'sword_movement_walk', true);
                         }
@@ -3283,7 +3029,7 @@ statemachine class r_RemotePlayer
 
                     if(smoothDelayedNext)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_walk_cycle_fast_forward_triple_01', 2.6, 0.4, 0, 'sword_movement_walk');
                         }
@@ -3299,7 +3045,7 @@ statemachine class r_RemotePlayer
 
                     if(lastMovementType == 'sword_sprint')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_walk_cycle_fast_forward_triple_01', 2.6, 0.4, 0, 'sword_movement_walk');
                         }
@@ -3310,7 +3056,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(lastMovementType == 'sword_run')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_run_cycle_slow_forward', 1, 0.2, 0, 'none', true);
                             queueAnim('combat_locomotion_walk_cycle_fast_forward_triple_01', 2.6, 0.4, 0, 'sword_movement_walk');
@@ -3323,7 +3069,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(lastMovementType == 'sword_idle' || lastMovementType == 'sword_slow_walk' || lastAnim == 'dialogue_jump_idle')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_walk_cycle_fast_forward_triple_01', 2.6, 0.7, 0, 'sword_movement_walk');
                         }
@@ -3334,7 +3080,7 @@ statemachine class r_RemotePlayer
                     }
                     else
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_walk_cycle_fast_forward_triple_01', 2.6, 0, 0, 'sword_movement_walk');
                         }
@@ -3350,7 +3096,7 @@ statemachine class r_RemotePlayer
                 {
                     if(lastAnim == 'dialogue_jump_idle' || smoothNext || isLastNonSwordMovement())
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_run_cycle_fast_forward_triple_01', 1.8, 0.4, 0, 'sword_movement_run', true);
                         }
@@ -3366,7 +3112,7 @@ statemachine class r_RemotePlayer
 
                     if(smoothDelayedNext)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_run_cycle_fast_forward_triple_01', 1.8, 0.4, 0, 'sword_movement_run');
                         }
@@ -3382,7 +3128,7 @@ statemachine class r_RemotePlayer
 
                     if(lastMovementType == 'sword_idle')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_run_cycle_fast_forward_triple_01', 1.8, 0.8, 0, 'sword_movement_run');
                         }
@@ -3393,7 +3139,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(lastMovementType == 'sword_sprint')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_run_cycle_fast_forward_triple_01', 1.8, 0.4, 0, 'sword_movement_run');
                         }
@@ -3404,7 +3150,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(lastMovementType == 'sword_walk' || lastMovementType == 'sword_slow_walk' || lastAnim == 'dialogue_jump_idle')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_run_cycle_fast_forward_triple_01', 1.8, 0.6, 0, 'sword_movement_run');
                         }
@@ -3415,7 +3161,7 @@ statemachine class r_RemotePlayer
                     }
                     else
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('combat_locomotion_run_cycle_fast_forward_triple_01', 1.8, 0, 0, 'sword_movement_run');
                         }
@@ -3480,7 +3226,7 @@ statemachine class r_RemotePlayer
                         }
                         else if(lastMovementType == 'run')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 queueAnim('locomotion_run_cycle_fast_forward', 0.6, 0, 0, 'movement_run');
                             }
@@ -3492,7 +3238,7 @@ statemachine class r_RemotePlayer
                         else if(lastMovementType == 'slow_walk')
                         {
                             //
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 queueAnim('locomotion_walk_cycle_slow_forward_triple_01', 3, 0, 0, 'movement_slow_walk');
                             }
@@ -3503,7 +3249,7 @@ statemachine class r_RemotePlayer
                         }
                         else if(lastMovementType != 'idle')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 queueAnim('walk', 0.97, 0, 0, 'movement_walk');
                             }
@@ -3516,7 +3262,7 @@ statemachine class r_RemotePlayer
                     }
                     if(lastAnim == 'dialogue_jump_idle' || smoothNext || isLastSwordMovement())
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('locomotion_idle', 5.27, 0.4, 0, 'movement_idle', true);
                         }
@@ -3531,7 +3277,7 @@ statemachine class r_RemotePlayer
 
                     if(smoothDelayedNext)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('locomotion_idle', 5.27, 0.4, 0, 'movement_idle');
                         }
@@ -3546,7 +3292,7 @@ statemachine class r_RemotePlayer
 
                     if(lastMovementType == 'sprint')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('locomotion_sprint_rightforward_to_idle', 1.9, 0.2, 0, 'none', true);
                             queueAnim('locomotion_idle', 5.27, 0.7, 0, 'movement_idle');
@@ -3559,7 +3305,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(lastMovementType == 'walk' || lastMovementType == 'slow_walk')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('locomotion_walk_rightup_to_idle', 1.5, 0.2, 0, 'none', true);
                             queueAnim('locomotion_idle', 5.27, 0.7, 0, 'movement_idle');
@@ -3572,7 +3318,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(lastMovementType == 'run')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('locomotion_run_rightup_to_idle', 1.23, 0.2, 0, 'none', true);
                             queueAnim('locomotion_idle', 5.27, 0.7, 0, 'movement_idle');
@@ -3585,7 +3331,7 @@ statemachine class r_RemotePlayer
                     }
                     else
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('locomotion_idle', 5.27, 0, 0, 'movement_idle');
                         }
@@ -3600,7 +3346,7 @@ statemachine class r_RemotePlayer
                 {
                     if(lastAnim == 'dialogue_jump_idle' || smoothNext || isLastSwordMovement())
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('locomotion_walk_cycle_slow_forward_triple_01', 3, 0.4, 0, 'movement_slow_walk', true);
                         }
@@ -3616,7 +3362,7 @@ statemachine class r_RemotePlayer
 
                     if(smoothDelayedNext)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('locomotion_walk_cycle_slow_forward_triple_01', 3, 0.4, 0, 'movement_slow_walk');
                         }
@@ -3631,7 +3377,7 @@ statemachine class r_RemotePlayer
 
                     if(lastMovementType == 'sprint' || lastMovementType == 'run' || lastMovementType == 'idle' || lastMovementType == 'walk' || lastAnim == 'dialogue_jump_idle')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('locomotion_walk_cycle_slow_forward_triple_01', 3, 0.4, 0, 'movement_slow_walk');
                         }
@@ -3642,7 +3388,7 @@ statemachine class r_RemotePlayer
                     }
                     else
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('locomotion_walk_cycle_slow_forward_triple_01', 3, 0, 0, 'movement_slow_walk');
                         }
@@ -3658,7 +3404,7 @@ statemachine class r_RemotePlayer
                 {
                     if(lastAnim == 'dialogue_jump_idle' || smoothNext || isLastSwordMovement())
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('walk', 0.97, 0.7, 0, 'movement_walk', true);
                         }
@@ -3673,7 +3419,7 @@ statemachine class r_RemotePlayer
 
                     if(smoothDelayedNext)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('walk', 0.97, 0.7, 0, 'movement_walk');
                         }
@@ -3688,7 +3434,7 @@ statemachine class r_RemotePlayer
 
                     if(lastMovementType == 'sprint')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('walk', 0.97, 0.4, 0, 'movement_walk');
                         }
@@ -3699,7 +3445,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(lastMovementType == 'run')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('locomotion_run_cycle_slow_forward', 1.0, 0.2, 0, 'none', true);
                             queueAnim('walk', 0.97, 0.4, 0, 'movement_walk');
@@ -3712,7 +3458,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(lastMovementType == 'idle' || lastMovementType == 'slow_walk'|| lastAnim == 'dialogue_jump_idle')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('walk', 0.97, 0.7, 0, 'movement_walk');
                         }
@@ -3724,7 +3470,7 @@ statemachine class r_RemotePlayer
                     }
                     else
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('walk', 0.97, 0, 0, 'movement_walk');
                         }
@@ -3740,7 +3486,7 @@ statemachine class r_RemotePlayer
                 {
                     if(lastAnim == 'dialogue_jump_idle' || smoothNext || isLastSwordMovement())
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('locomotion_run_cycle_fast_forward', 0.6, 0.4, 0, 'movement_run', true);
                         }
@@ -3755,7 +3501,7 @@ statemachine class r_RemotePlayer
 
                     if(smoothDelayedNext)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('locomotion_run_cycle_fast_forward', 0.6, 0.4, 0, 'movement_run');
                         }
@@ -3770,7 +3516,7 @@ statemachine class r_RemotePlayer
 
                     if(lastMovementType == 'idle')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('locomotion_run_cycle_fast_forward', 0.6, 0.8, 0, 'movement_run');
                         }
@@ -3781,7 +3527,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(lastMovementType == 'sprint' || lastMovementType == 'walk' || lastMovementType == 'slow_walk' || lastAnim == 'dialogue_jump_idle')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('locomotion_run_cycle_fast_forward', 0.6, 0.4, 0, 'movement_run');
                         }
@@ -3792,7 +3538,7 @@ statemachine class r_RemotePlayer
                     }
                     else
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('locomotion_run_cycle_fast_forward', 0.6, 0, 0, 'movement_run');
                         }
@@ -3854,7 +3600,7 @@ statemachine class r_RemotePlayer
         {
             if(!lastSwirling)
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('man_geralt_sword_special_fast_attack_loop_1', 2.53, 0.2, 0, 'swirl', true);
                 }
@@ -3865,7 +3611,7 @@ statemachine class r_RemotePlayer
                 lastSwirling = true;
             }
 
-            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+            if(woPlayerType == WOPT_Ciri)
             {
                 queueAnim('man_geralt_sword_special_fast_attack_loop_1', 2.53, 0, 0, 'swirl');
             }
@@ -3886,7 +3632,7 @@ statemachine class r_RemotePlayer
         {
             if(!lastRend)
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('man_geralt_sword_attack_heavy_special_rp_start', 2.17, 0.2, 0, 'rend', true);
                     queueAnim('man_geralt_sword_attack_heavy_special_rp_end', 1.7, 0, 0, 'rend');
@@ -3933,7 +3679,7 @@ statemachine class r_RemotePlayer
         {
             if(!lastBombSelected)
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('man_geralt_petard_aim_start_rp', 0.73, 0.2, 0, 'none', true);
                 }
@@ -3943,7 +3689,7 @@ statemachine class r_RemotePlayer
                 }
             }
 
-            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+            if(woPlayerType == WOPT_Ciri)
             {
                 queueAnim('man_geralt_petard_aim_idle_rp', 1.03, 0, 0, 'bomb');
             }
@@ -3959,7 +3705,7 @@ statemachine class r_RemotePlayer
         {
             if(lastBombSelected)
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('man_geralt_petard_aim_shoot_rp', 1.03, 0, 0, 'none', true);
                 }
@@ -3978,7 +3724,7 @@ statemachine class r_RemotePlayer
         {
             if(!lastAlive)
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('man_ger_sword_death_1', 2.4, 0.2, 0, 'none', true);
                 }
@@ -3988,7 +3734,7 @@ statemachine class r_RemotePlayer
                 }
             }
 
-            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+            if(woPlayerType == WOPT_Ciri)
             {
                 queueAnim('q704_syanna_dead_pose', 5.0, 0, 0, 'dead');
             }
@@ -4112,7 +3858,7 @@ statemachine class r_RemotePlayer
         }
         else if(curState == 'Jump' && !isFalling && lastJumpTime != prevJumpTime)
         {
-            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+            if(woPlayerType == WOPT_Ciri)
             {
                 queueAnim('dialogue_jump_idle', 2, 0.2, 0, 'jump', true);
             }
@@ -4170,7 +3916,7 @@ statemachine class r_RemotePlayer
                 }
                 else if(lastClimbType == ECHT_VeryHigh)
                 {
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim('climb_idle_300', 4.67, 0.2, 0, 'climb', true);
                     }
@@ -4211,7 +3957,7 @@ statemachine class r_RemotePlayer
         {
             if(!isJumping && (theGame.GetEngineTimeAsSeconds() - prevJumpTime) > 2.2 && (theGame.GetEngineTimeAsSeconds() - prevClimbTime) > 0.5)
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('jump_falling_loop_c', 1.0, 0.2, 0, 'falling');
                 }
@@ -4237,7 +3983,7 @@ statemachine class r_RemotePlayer
 
                 if(curState == 'Swim' && speed == 0)
                 {
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim('man_geralt_gabriel_swim_idle_aim_start_lp', 0.77, 0.2, 0, 'none', true);
                     }
@@ -4248,7 +3994,7 @@ statemachine class r_RemotePlayer
                 }
                 else
                 {
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim('man_geralt_gabriel_aim_start_rp', 0.57, 0.2, 0, 'none', true);
                     }
@@ -4261,7 +4007,7 @@ statemachine class r_RemotePlayer
 
             if(curState == 'Swim' && speed == 0)
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('man_geralt_gabriel_swim_aimpose_aim_cycle', 1.53, 0.2, 0, 'swim_crossbow_idle');
                 }
@@ -4275,7 +4021,7 @@ statemachine class r_RemotePlayer
 
             if(lastMoveDir == 'forward')
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('man_geralt_gabriel_strafe_f', 1.37, 0.2, 0, 'crossbow_forward');
                 }
@@ -4286,7 +4032,7 @@ statemachine class r_RemotePlayer
             }
             else if(lastMoveDir == 'backward')
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('man_geralt_gabriel_strafe_b', 1.37, 0.2, 0, 'crossbow_backward');
                 }
@@ -4297,7 +4043,7 @@ statemachine class r_RemotePlayer
             }
             else if(lastMoveDir == 'left')
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('man_geralt_gabriel_strafe_b_45l', 1.37, 0.2, 0, 'crossbow_left');
                 }
@@ -4308,7 +4054,7 @@ statemachine class r_RemotePlayer
             }
             else if(lastMoveDir == 'right')
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('man_geralt_gabriel_strafe_b_45r', 1.37, 0.2, 0, 'crossbow_right');
                 }
@@ -4319,7 +4065,7 @@ statemachine class r_RemotePlayer
             }
             else
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     queueAnim('man_geralt_gabriel_aim_idle_rp', 1.07, 0.2, 0, 'crossbow_idle');
                 }
@@ -4348,7 +4094,7 @@ statemachine class r_RemotePlayer
 
                 if(curState == 'Swim' && speed == 0)
                 {
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim('man_geralt_gabriel_swim_idle_aim_end_rp', 1.03, 0.2, 0.5, 'none', true);
                     }
@@ -4359,7 +4105,7 @@ statemachine class r_RemotePlayer
                 }
                 else
                 {
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim('man_geralt_gabriel_aim_end_rp', 0.73, 0.2, 0.5, 'none', true);
                     }
@@ -4427,7 +4173,7 @@ statemachine class r_RemotePlayer
                 {
                     anim = theGame.r_getMultiplayerClient().getRandSwordForwardDodgeAnim();
 
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim(anim.anim, anim.duration + 0.03, 0.4, 0, 'dodge', true);
                     }
@@ -4440,7 +4186,7 @@ statemachine class r_RemotePlayer
                 {
                     anim = theGame.r_getMultiplayerClient().getRandSwordBackDodgeAnim();
 
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim(anim.anim, anim.duration + 0.03, 0.4, 0, 'dodge', true);
                     }
@@ -4453,7 +4199,7 @@ statemachine class r_RemotePlayer
                 {
                     anim = theGame.r_getMultiplayerClient().getRandSwordLeftDodgeAnim();
 
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim(anim.anim, anim.duration + 0.03, 0.4, 0, 'dodge', true);
                     }
@@ -4466,7 +4212,7 @@ statemachine class r_RemotePlayer
                 {
                     anim = theGame.r_getMultiplayerClient().getRandSwordRightDodgeAnim();
 
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim(anim.anim, anim.duration + 0.03, 0.4, 0, 'dodge', true);
                     }
@@ -4478,7 +4224,7 @@ statemachine class r_RemotePlayer
                 else
                 {
                     anim = theGame.r_getMultiplayerClient().getRandSwordBackDodgeAnim();
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim(anim.anim, anim.duration + 0.03, 0.4, 0, 'dodge', true);
                     }
@@ -4495,7 +4241,7 @@ statemachine class r_RemotePlayer
                 {
                     anim = theGame.r_getMultiplayerClient().getRandFistForwardDodgeAnim();
 
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim(anim.anim, 1.53, 0.4, 0, 'dodge', true);
                     }
@@ -4508,7 +4254,7 @@ statemachine class r_RemotePlayer
                 {
                     anim = theGame.r_getMultiplayerClient().getRandFistBackDodgeAnim();
 
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim(anim.anim, 1.53, 0.4, 0, 'dodge', true);
                     }
@@ -4521,7 +4267,7 @@ statemachine class r_RemotePlayer
                 {
                     anim = theGame.r_getMultiplayerClient().getRandFistLeftDodgeAnim();
 
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim(anim.anim, 1.53, 0.4, 0, 'dodge', true);
                     }
@@ -4534,7 +4280,7 @@ statemachine class r_RemotePlayer
                 {
                     anim = theGame.r_getMultiplayerClient().getRandFistRightDodgeAnim();
 
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim(anim.anim, 1.53, 0.4, 0, 'dodge', true);
                     }
@@ -4547,7 +4293,7 @@ statemachine class r_RemotePlayer
                 {
                     anim = theGame.r_getMultiplayerClient().getRandFistBackDodgeAnim();
 
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim(anim.anim, 1.53, 0.4, 0, 'dodge', true);
                     }
@@ -4629,7 +4375,7 @@ statemachine class r_RemotePlayer
             {
                 if(!lastChanneling)
                 {
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim('man_ger_sword_ignii_start_rp', 0.73, 0.2, 0, 'sign', true);
                     }
@@ -4646,7 +4392,7 @@ statemachine class r_RemotePlayer
                     {
                         if(lastAnim != 'man_geralt_sword_strafe_f_igni')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 queueAnim('man_geralt_sword_strafe_f_igni', 1.37, 0.3, 0, 'forward', true);
                             }
@@ -4656,7 +4402,7 @@ statemachine class r_RemotePlayer
                             }
                         }
 
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_sword_strafe_f_igni', 1.37, 0, 0, 'forward');
                         }
@@ -4669,7 +4415,7 @@ statemachine class r_RemotePlayer
                     {
                         if(lastAnim != 'man_geralt_sword_strafe_f_45l_igni')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 queueAnim('man_geralt_sword_strafe_f_45l_igni', 1.37, 0.3, 0, 'left', true);
                             }
@@ -4679,7 +4425,7 @@ statemachine class r_RemotePlayer
                             }   
                         }
 
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_sword_strafe_f_45l_igni', 1.37, 0, 0, 'left');
                         }
@@ -4692,7 +4438,7 @@ statemachine class r_RemotePlayer
                     {
                         if(lastAnim != 'man_geralt_sword_strafe_f_45r_igni')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 queueAnim('man_geralt_sword_strafe_f_45r_igni', 1.37, 0.3, 0, 'right', true);
                             }
@@ -4702,7 +4448,7 @@ statemachine class r_RemotePlayer
                             }
                         }
 
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_sword_strafe_f_45r_igni', 1.37, 0, 0, 'right');
                         }
@@ -4715,7 +4461,7 @@ statemachine class r_RemotePlayer
                     {
                         if(lastAnim != 'man_geralt_sword_strafe_b_igni')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 queueAnim('man_geralt_sword_strafe_b_igni', 1.37, 0.3, 0, 'backward', true);
                             }
@@ -4725,7 +4471,7 @@ statemachine class r_RemotePlayer
                             }
                         }
 
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_sword_strafe_b_igni', 1.37, 0, 0, 'backward');
                         }
@@ -4739,7 +4485,7 @@ statemachine class r_RemotePlayer
                 {
                     if(lastAnim != 'man_ger_sword_ignii_loop_rp')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_ger_sword_ignii_loop_rp', 2.27, 0.3, 0, 'swordidle');
                         }
@@ -4749,7 +4495,7 @@ statemachine class r_RemotePlayer
                         }
                     }
 
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim('man_ger_sword_ignii_loop_rp', 2.27, 0, 0, 'swordidle');
                     }
@@ -4763,7 +4509,7 @@ statemachine class r_RemotePlayer
             {
                 if(!lastChanneling)
                 {
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim('man_ger_sword_quen_start_rp', 0.73, 0.2, 0, 'sign', true);
                     }
@@ -4780,7 +4526,7 @@ statemachine class r_RemotePlayer
                     {
                         if(lastAnim != 'man_geralt_sword_strafe_f_quen')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 queueAnim('man_geralt_sword_strafe_f_quen', 1.37, 0.3, 0, 'forward', true);
                             }
@@ -4790,7 +4536,7 @@ statemachine class r_RemotePlayer
                             }
                         }
 
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_sword_strafe_f_quen', 1.37, 0, 0, 'forward');
                         }
@@ -4803,7 +4549,7 @@ statemachine class r_RemotePlayer
                     {
                         if(lastAnim != 'man_geralt_sword_strafe_f_45l_quen')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 queueAnim('man_geralt_sword_strafe_f_45l_quen', 1.37, 0.3, 0, 'left', true);
                             }
@@ -4813,7 +4559,7 @@ statemachine class r_RemotePlayer
                             }
                         }
 
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_sword_strafe_f_45l_quen', 1.37, 0, 0, 'left');
                         }
@@ -4826,7 +4572,7 @@ statemachine class r_RemotePlayer
                     {
                         if(lastAnim != 'man_geralt_sword_strafe_f_45r_quen')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 queueAnim('man_geralt_sword_strafe_f_45r_quen', 1.37, 0.3, 0, 'right', true);
                             }
@@ -4836,7 +4582,7 @@ statemachine class r_RemotePlayer
                             }
                         }
 
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_sword_strafe_f_45r_quen', 1.37, 0, 0, 'right');
                         }
@@ -4849,7 +4595,7 @@ statemachine class r_RemotePlayer
                     {
                         if(lastAnim != 'man_geralt_sword_strafe_b_quen')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 queueAnim('man_geralt_sword_strafe_b_quen', 1.37, 0.3, 0, 'backward', true);
                             }
@@ -4859,7 +4605,7 @@ statemachine class r_RemotePlayer
                             }
                         }
 
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_sword_strafe_b_quen', 1.37, 0, 0, 'backward');
                         }
@@ -4873,7 +4619,7 @@ statemachine class r_RemotePlayer
                 {
                     if(lastAnim != 'man_ger_sword_quen_loop_rp')
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_ger_sword_quen_loop_rp', 2, 0.3, 0, 'swordidle');
                         }
@@ -4883,7 +4629,7 @@ statemachine class r_RemotePlayer
                         }
                     }
 
-                    if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                    if(woPlayerType == WOPT_Ciri)
                     {
                         queueAnim('man_ger_sword_quen_loop_rp', 2, 0, 0, 'swordidle');
                     }
@@ -5014,7 +4760,7 @@ statemachine class r_RemotePlayer
                     {
                         if(lastMoveDir == 'forward')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 if(lastAnim != 'man_fistfight_parry_strafe_walk_f')
                                 {
@@ -5035,7 +4781,7 @@ statemachine class r_RemotePlayer
                         }
                         else if(lastMoveDir == 'backward')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 if(lastAnim != 'man_fistfight_parry_strafe_walk_b')
                                 {
@@ -5056,7 +4802,7 @@ statemachine class r_RemotePlayer
                         }
                         else if(lastMoveDir == 'left')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 if(lastAnim != 'man_fistfight_parry_strafe_walk_l')
                                 {
@@ -5077,7 +4823,7 @@ statemachine class r_RemotePlayer
                         }
                         else if(lastMoveDir == 'right')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 if(lastAnim != 'man_fistfight_parry_strafe_walk_r')
                                 {
@@ -5098,7 +4844,7 @@ statemachine class r_RemotePlayer
                         }
                         else
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 if(lastAnim != 'man_fistfight_parry_strafe_walk_b')
                                 {
@@ -5122,7 +4868,7 @@ statemachine class r_RemotePlayer
                     {
                         if(lastMoveDir == 'forward')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 if(lastAnim != 'man_fistfight_strafe_walk_f')
                                 {
@@ -5143,7 +4889,7 @@ statemachine class r_RemotePlayer
                         }
                         else if(lastMoveDir == 'backward')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 if(lastAnim != 'man_fistfight_strafe_walk_b')
                                 {
@@ -5164,7 +4910,7 @@ statemachine class r_RemotePlayer
                         }
                         else if(lastMoveDir == 'left')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 if(lastAnim != 'man_fistfight_strafe_walk_l')
                                 {
@@ -5185,7 +4931,7 @@ statemachine class r_RemotePlayer
                         }
                         else if(lastMoveDir == 'right')
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 if(lastAnim != 'man_fistfight_strafe_walk_r')
                                 {
@@ -5206,7 +4952,7 @@ statemachine class r_RemotePlayer
                         }
                         else
                         {
-                            if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                            if(woPlayerType == WOPT_Ciri)
                             {
                                 if(lastAnim != 'man_fistfight_strafe_walk_b')
                                 {
@@ -5243,7 +4989,7 @@ statemachine class r_RemotePlayer
                     }
                     else
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             if(lastAnim != 'man_geralt_sword_alert_idle_left')
                             {
@@ -5267,7 +5013,7 @@ statemachine class r_RemotePlayer
                 {
                     if(isGuarded)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             if(lastAnim != 'man_fistfight_idle_guarded')
                             {
@@ -5288,7 +5034,7 @@ statemachine class r_RemotePlayer
                     }
                     else
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             if(lastAnim != 'man_fistfight_idle')
                             {
@@ -5336,7 +5082,7 @@ statemachine class r_RemotePlayer
             }
             else if(heldItem == "none")
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     anim = theGame.r_getMultiplayerClient().getRandFistHitAnim();
                     queueAnim(anim.anim, 1.03, 0.2, 0, 'hit', true);
@@ -5365,7 +5111,7 @@ statemachine class r_RemotePlayer
             }
             else if(heldItem == "none")
             {
-                if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                if(woPlayerType == WOPT_Ciri)
                 {
                     anim = theGame.r_getMultiplayerClient().getRandFistParryAnim();
                     queueAnim(anim.anim, 1.03, 0.2, 0, 'parry', true);
@@ -5416,7 +5162,7 @@ statemachine class r_RemotePlayer
                 {
                     if(signType == ST_Igni)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_ger_sword_ignii_front_lp', 1.73, 0.4, 0, 'sign', true);
                         }
@@ -5429,7 +5175,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(signType == ST_Aard)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_ger_sword_aard_front_lp', 1.73, 0.4, 0, 'sign', true);
                         }
@@ -5442,7 +5188,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(signType == ST_Axii)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_ger_sword_axii_draw_lp', 1.4, 0.4, 0, 'sign', true);
                         }
@@ -5455,7 +5201,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(signType == ST_Quen)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_ger_sword_quen_front_lp', 1.73, 0.4, 0, 'sign', true);
                         }
@@ -5468,7 +5214,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(signType == ST_Yrden)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_ger_sword_yrden_ground_lp', 1.73, 0.4, 0, 'sign', true);
                         }
@@ -5484,7 +5230,7 @@ statemachine class r_RemotePlayer
                 {
                     if(signType == ST_Igni)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_fistfight_ignii_front', 1.73, 0.4, 0, 'sign', true);
                         }
@@ -5497,7 +5243,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(signType == ST_Aard)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_fistfight_aard_front', 1.73, 0.4, 0, 'sign', true);
                         }
@@ -5510,7 +5256,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(signType == ST_Axii)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_fistfight_axii_release', 1.73, 0.4, 0, 'sign', true);
                         }
@@ -5523,7 +5269,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(signType == ST_Quen)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_fistfight_quen_front', 1.73, 0.4, 0, 'sign', true);
                         }
@@ -5536,7 +5282,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(signType == ST_Yrden)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_fistfight_yrden_ground', 1.73, 0.4, 0, 'sign', true);
                         }
@@ -5555,7 +5301,7 @@ statemachine class r_RemotePlayer
                 {
                     if(signType == ST_Igni)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_ignii_front_sword', 1.73, 0.4, 0, 'sign', true);
                         }
@@ -5568,7 +5314,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(signType == ST_Aard)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_aard_front_sword', 1.73, 0.4, 0, 'sign', true);
                         }
@@ -5581,7 +5327,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(signType == ST_Axii)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_ger_sword_axii_release_lp_sword', 1.37, 0.4, 0, 'sign', true);
                         }
@@ -5594,7 +5340,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(signType == ST_Quen)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_quen_front_sword', 1.73, 0.4, 0, 'sign', true); 
                         }
@@ -5607,7 +5353,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(signType == ST_Yrden)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_yrden_ground_sword', 1.73, 0.4, 0, 'sign', true);
                         }
@@ -5623,7 +5369,7 @@ statemachine class r_RemotePlayer
                 {
                     if(signType == ST_Igni)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_ignii_front', 1.73, 0.4, 0, 'sign', true);
                         }
@@ -5636,7 +5382,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(signType == ST_Aard)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_aard_front', 1.73, 0.4, 0, 'sign', true);
                         }
@@ -5649,7 +5395,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(signType == ST_Axii)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_axii_release', 1.37, 0.4, 0, 'sign', true);
                         }
@@ -5662,7 +5408,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(signType == ST_Quen)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_quen_front', 1.73, 0.4, 0, 'sign', true);
                         }
@@ -5675,7 +5421,7 @@ statemachine class r_RemotePlayer
                     }
                     else if(signType == ST_Yrden)
                     {
-                        if(cpcPlayerType != ENR_PlayerGeralt && cpcPlayerType != ENR_PlayerWitcher && cpcPlayerType != ENR_PlayerUnknown)
+                        if(woPlayerType == WOPT_Ciri)
                         {
                             queueAnim('man_geralt_yrden_ground', 1.73, 0.4, 0, 'sign', true);
                         }
@@ -5771,20 +5517,20 @@ statemachine class r_RemotePlayer
         }
     }
 
-    public function setCPCPlayerType(newType : ENR_PlayerType)
+    public function setPlayerType(newType : EWOPlayerType)
     {
-        if(cpcPlayerType == newType)
+        if(woPlayerType == newType)
         {
             return;
         }
 
-        if(this.GetCurrentStateName() == 'WO_UpdateCPC')
+        if(this.GetCurrentStateName() == 'WO_UpdateBody')
         {
             this.GotoState('WO_PlayerIdle');
         }
 
-        cpcPlayerType = newType;
-        cpcNeedsRebuild = true;
+        woPlayerType = newType;
+        bodyNeedsRebuild = true;
 
         if(ghost)
         {
@@ -5830,7 +5576,7 @@ statemachine class r_RemotePlayer
         {
             ids = inv.GetItemsByName('Torch_work');
 
-            if(cpcPlayerType == ENR_PlayerGeralt || cpcPlayerType == ENR_PlayerWitcher)
+            if(woPlayerType != WOPT_Ciri)
             {
                 inv.MountItem(ids[0], true);
 
@@ -5966,102 +5712,23 @@ state WO_PlayerIdle in r_RemotePlayer {
   }
 }
 
-state WO_UpdateCPC in r_RemotePlayer
+state WO_UpdateBody in r_RemotePlayer
 {
     event OnEnterState(prevStateName : name)
 	{
-		this.wo_updateCPCEntry();
+		this.wo_updateBodyEntry();
         this.GotoState('WO_PlayerIdle');
 	}
 
     private function removeTemplates()
     {
-        parent.removeTemplate(parent.cpcHairTemp);
-        parent.removeTemplate(parent.cpcBodyTemp);
-        parent.removeTemplate(parent.cpcTorsoTemp);
-        parent.removeTemplate(parent.cpcArmsTemp);
-        parent.removeTemplate(parent.cpcGlovesTemp);
-        parent.removeTemplate(parent.cpcDressTemp);
-        parent.removeTemplate(parent.cpcLegsTemp);
-        parent.removeTemplate(parent.cpcShoesTemp);
-        parent.removeTemplate(parent.cpcMiscTemp);
-        parent.removeTemplate(parent.cpcItem1Temp);
-        parent.removeTemplate(parent.cpcItem2Temp);
-        parent.removeTemplate(parent.cpcItem3Temp);
-        parent.removeTemplate(parent.cpcItem4Temp);
-        parent.removeTemplate(parent.cpcItem5Temp);
-        parent.removeTemplate(parent.cpcItem6Temp);
-        parent.removeTemplate(parent.cpcItem7Temp);
-        parent.removeTemplate(parent.cpcItem8Temp);
-        parent.removeTemplate(parent.cpcItem9Temp);
-        parent.removeTemplate(parent.cpcItem10Temp);
+        parent.removeTemplate(parent.ciriHeadTemp);
+        parent.removeTemplate(parent.ciriHairTemp);
+        parent.removeTemplate(parent.ciriBodyTemp);
         parent.hideBody = false;
         parent.hideHair = false;
         parent.last_eq_hair = '';
         parent.headOverride = false;
-
-        parent.lastcpcHead = '';
-        parent.lastcpcHair = "";
-        parent.lastcpcBody = "";
-        parent.lastcpcTorso = "";
-        parent.lastcpcArms = "";
-        parent.lastcpcGloves = "";
-        parent.lastcpcDress = "";
-        parent.lastcpcLegs = "";
-        parent.lastcpcShoes = "";
-        parent.lastcpcMisc = "";
-        parent.lastcpcItem1 = "";
-        parent.lastcpcItem2 = "";
-        parent.lastcpcItem3 = "";
-        parent.lastcpcItem4 = "";
-        parent.lastcpcItem5 = "";
-        parent.lastcpcItem6 = "";
-        parent.lastcpcItem7 = "";
-        parent.lastcpcItem8 = "";
-        parent.lastcpcItem9 = "";
-        parent.lastcpcItem10 = "";
-    }
-
-    private function removeTemplatesNoHead()
-    {
-        parent.removeTemplate(parent.cpcBodyTemp);
-        parent.removeTemplate(parent.cpcTorsoTemp);
-        parent.removeTemplate(parent.cpcArmsTemp);
-        parent.removeTemplate(parent.cpcGlovesTemp);
-        parent.removeTemplate(parent.cpcDressTemp);
-        parent.removeTemplate(parent.cpcLegsTemp);
-        parent.removeTemplate(parent.cpcShoesTemp);
-        parent.removeTemplate(parent.cpcMiscTemp);
-        parent.removeTemplate(parent.cpcItem1Temp);
-        parent.removeTemplate(parent.cpcItem2Temp);
-        parent.removeTemplate(parent.cpcItem3Temp);
-        parent.removeTemplate(parent.cpcItem4Temp);
-        parent.removeTemplate(parent.cpcItem5Temp);
-        parent.removeTemplate(parent.cpcItem6Temp);
-        parent.removeTemplate(parent.cpcItem7Temp);
-        parent.removeTemplate(parent.cpcItem8Temp);
-        parent.removeTemplate(parent.cpcItem9Temp);
-        parent.removeTemplate(parent.cpcItem10Temp);
-        parent.hideBody = false;
-
-        parent.lastcpcBody = "";
-        parent.lastcpcTorso = "";
-        parent.lastcpcArms = "";
-        parent.lastcpcGloves = "";
-        parent.lastcpcDress = "";
-        parent.lastcpcLegs = "";
-        parent.lastcpcShoes = "";
-        parent.lastcpcMisc = "";
-        parent.lastcpcItem1 = "";
-        parent.lastcpcItem2 = "";
-        parent.lastcpcItem3 = "";
-        parent.lastcpcItem4 = "";
-        parent.lastcpcItem5 = "";
-        parent.lastcpcItem6 = "";
-        parent.lastcpcItem7 = "";
-        parent.lastcpcItem8 = "";
-        parent.lastcpcItem9 = "";
-        parent.lastcpcItem10 = "";
     }
 
     function updateHorseAppearance()
@@ -6331,7 +5998,7 @@ state WO_UpdateCPC in r_RemotePlayer
         if(!parent.boat)
             return;
 
-        if(parent.cpcPlayerType != ENR_PlayerGeralt && parent.cpcPlayerType != ENR_PlayerWitcher && parent.cpcPlayerType != ENR_PlayerUnknown)
+        if(parent.woPlayerType == WOPT_Ciri)
         {
             rightOffset = 0.5f;
             forwardOffset = 3.25f;
@@ -6380,156 +6047,9 @@ state WO_UpdateCPC in r_RemotePlayer
         }
     }
 
-    latent function spawnMorph()
-    {
-        var ent_2 : CEntity;
-        var temp_2 : CEntityTemplate;
-        var horseTag : array<name>;
-
-        if(parent.morph)
-        {
-            parent.morph.Destroy();
-        }
-
-        if (parent.morphType == 'cat') {
-            temp_2 = (CEntityTemplate)LoadResourceAsync( 'nr_transform_cat' );
-        }
-        else if (parent.morphType == 'crow') {
-            temp_2 = (CEntityTemplate)LoadResourceAsync( 'nr_transform_crow' );
-        }
-        else {
-            temp_2 = (CEntityTemplate)LoadResourceAsync( 'nr_transform_owl' );
-        }
-
-        crowBehState = '';
-        horseTag.Clear();
-        horseTag.PushBack('online_horse');
-
-        parent.morph = (CActor)theGame.CreateEntity(temp_2, parent.ghost.GetWorldPosition(), parent.ghost.GetWorldRotation(), true,false,false,PM_DontPersist,horseTag);
-
-        if(!parent.morph || !temp_2)
-            return;
-
-        if(parent.morphType == 'owl')
-        {
-            ((CActor)parent.morph).EnableCollisions(true);
-            ApplyCrowBehStateIfNew('FlyInPlace');
-        }
-        else
-        {
-            ((CActor)parent.morph).EnableCollisions(false);
-        }
-
-        ((CActor)parent.morph).EnableCharacterCollisions(false); 
-        ((CActor)parent.morph).SetGameplayVisibility( false );
-
-        updateMorphAppearance();
-    }
-
-    function updateMorphAppearance()
-    {
-        if(!parent.morph)
-            return;
-
-        if(((CActor)parent.morph).GetAppearance() != parent.morphAppearance)
-        {
-            ((CActor)parent.morph).ApplyAppearance(parent.morphAppearance);
-        }
-    }
-
-    latent function destroyMorph()
-    {
-        if(parent.morph)
-        {
-            parent.morph.Destroy();
-            parent.morph = NULL;
-        }
-    }
-
-    var cooldown : float;
-    var lastMorphPos : Vector;
-
-    function moveMorph()
-    {
-        var adjustor : CMovementAdjustor; 
-        var ticket : SMovementAdjustmentRequestTicket; 
-        var targpos : Vector;
-        var velo : float;
-        var now : float = theGame.GetEngineTimeAsSeconds();
-        var ghostPos : Vector;
-        
-        if(!parent.morph || !parent.ghost)
-            return;
-
-        targpos = parent.pos;
-
-        adjustor = ((CActor)parent.morph).GetMovingAgentComponent().GetMovementAdjustor();
-
-        if(parent.morphType == 'cat')
-        {
-            ((CActor)parent.morph).GetMovingAgentComponent().SetGameplayRelativeMoveSpeed(parent.speed);
-            ((CActor)parent.morph).SetBehaviorVariable('Editor_MovementRotation', parent.morphRotation);
-        }
-        else
-        {
-            ((CActor)parent.morph).GetMovingAgentComponent().SetGameplayRelativeMoveSpeed(0);
-        }
-
-        if(parent.morphType == 'owl' || parent.morphType == 'crow')
-        {
-            //ApplyCrowBehStateIfNew('GlideForward');
-            ghostPos = parent.ghost.GetWorldPosition();
-            if(VecDistance2D(lastMorphPos, ghostPos) < 0.03)
-            {
-                ApplyCrowBehStateIfNew('FlyInPlace');
-            }
-            else
-            {
-                ApplyCrowBehStateIfNew('FlyForward');
-            }
-
-            lastMorphPos = ghostPos;
-        }
-        
-        if(parent.morphType == 'owl')
-        {
-            parent.morph.TeleportWithRotation( parent.ghost.GetWorldPosition(), parent.ghost.GetWorldRotation() );
-        }
-        else
-        {
-            adjustor.Cancel(adjustor.GetRequest('w3mp_morphsync'));
-            ticket = adjustor.CreateNewRequest('w3mp_morphsync');
-
-            adjustor.AdjustmentDuration(ticket, parent.morphAdjustorDelay);
-            adjustor.AdjustLocationVertically(ticket, true);
-            adjustor.ScaleAnimationLocationVertically(ticket, true);
-            adjustor.RotateTo(ticket, parent.heading); 
-            adjustor.SlideTo(ticket, targpos);
-        }
-    }
-
-    var crowBehState : name;
-
-    public function ApplyCrowBehStateIfNew(newStateName : name) 
-    {
-        if(!parent.morph)
-        {
-            return;
-        }
-        
-		if (crowBehState != newStateName) 
-        {
-			if (parent.morph.GetRootAnimatedComponent().RaiseBehaviorEvent(newStateName)) 
-            {
-				crowBehState = newStateName;
-			}
-		}
-	}
-
     private var lastSailing : bool;
-    private var lastMorph : bool;
 
-    entry function wo_updateCPCEntry()
+    entry function wo_updateBodyEntry()
 	{
         while(true)
         {
@@ -6537,55 +6057,6 @@ state WO_UpdateCPC in r_RemotePlayer
             {
                 SleepOneFrame();
                 continue;
-            }
-
-            if(parent.morphActive)
-            {
-                if(!lastMorph || !parent.morph)
-                {
-                    spawnMorph();
-
-                    if(!parent.morph)
-                    {
-                        SleepOneFrame();
-                        continue;
-                    }
-
-                    lastMorph = true;
-                }
-
-                if(parent.ghost.GetVisibility())
-                {
-                    parent.ghost.SetVisibility(false);
-                }
-
-                if (!(((CAnimatedComponent)parent.ghost.GetComponentByClassName('CAnimatedComponent')).HasFrozenPose()))
-                {
-                    ((CAnimatedComponent)parent.ghost.GetComponentByClassName('CAnimatedComponent')).FreezePose();
-                }
-
-                moveMorph();
-                updateMorphAppearance();
-            }
-            else
-            {
-                if(lastMorph)
-                {
-                    // destroy morph
-                    destroyMorph();
-
-                    if(!parent.ghost.GetVisibility())
-                    {
-                        parent.ghost.SetVisibility(true);
-                    }
-
-                    if (parent.horse && (((CAnimatedComponent)parent.horse.GetComponentByClassName('CAnimatedComponent')).HasFrozenPose()))
-                    {
-                        ((CAnimatedComponent)parent.horse.GetComponentByClassName('CAnimatedComponent')).UnfreezePose();
-                    }
-
-                    lastMorph = false;
-                }
             }
 
             // horse
@@ -6657,7 +6128,7 @@ state WO_UpdateCPC in r_RemotePlayer
                     spawnBoat();
                 }
 
-                if(parent.cpcPlayerType != ENR_PlayerGeralt && parent.cpcPlayerType != ENR_PlayerWitcher && parent.cpcPlayerType != ENR_PlayerUnknown)
+                if(parent.woPlayerType == WOPT_Ciri)
                 {
                     if(parent.lastAnim != 'boat_sail_loop')
                     {
@@ -6688,13 +6159,13 @@ state WO_UpdateCPC in r_RemotePlayer
                 }
             }
 
-            if(NR_GetPlayerManager().IsPlayerTypeChangeLocked() || theGame.IsDialogOrCutscenePlaying() || thePlayer.IsInNonGameplayCutscene() || !parent.ghost)
+            if(theGame.IsDialogOrCutscenePlaying() || thePlayer.IsInNonGameplayCutscene() || !parent.ghost)
             {
                 SleepOneFrame();
                 continue;
             }
 
-            if((parent.lastcpcPlayerType != parent.cpcPlayerType) || parent.cpcNeedsRebuild)
+            if((parent.lastWoPlayerType != parent.woPlayerType) || parent.bodyNeedsRebuild)
             {
                 removeTemplates();
                 parent.spawnGhost();
@@ -6705,257 +6176,33 @@ state WO_UpdateCPC in r_RemotePlayer
                     continue;
                 }
 
-                if(parent.cpcPlayerType == ENR_PlayerCiri)
+                if(parent.woPlayerType == WOPT_Ciri)
                 {
                     // ciri head
-                    parent.EquipNewItem(parent.ghost.GetInventory(), parent.last_eq_head, 'nr_h_01_wa__ciri');
+                    parent.ciriHeadTemp = updateTemplate("characters/models/main_npc/ciri/h_01_wa__ciri.w2ent", parent.ciriHeadTemp);
+                    if(!parent.ciriHeadTemp)
+                    {
+                        WO_Dbg("Ghost: Ciri head template did not load");
+                    }
                     parent.headOverride = true;
                     
                     parent.unmountHair();
                     parent.hideHair = true;
 
                     //ciri hair
-                    parent.cpcHairTemp = updateTemplate("characters/models/main_npc/ciri/c_01_wa__ciri.w2ent", parent.cpcHairTemp);
+                    parent.ciriHairTemp = updateTemplate("characters/models/main_npc/ciri/c_01_wa__ciri.w2ent", parent.ciriHairTemp);
                     parent.unmountHair();
                     parent.hideHair = true;
 
                     //ciri body
-                    parent.cpcBodyTemp = updateTemplate("characters/models/main_npc/ciri/body_01_wa__ciri.w2ent", parent.cpcBodyTemp);
+                    parent.ciriBodyTemp = updateTemplate("characters/models/main_npc/ciri/body_01_wa__ciri.w2ent", parent.ciriBodyTemp);
                     parent.hideBody = true;
                 }
 
-                parent.cpcNeedsRebuild = false;
+                parent.bodyNeedsRebuild = false;
             }
 
-            parent.lastcpcPlayerType = parent.cpcPlayerType;
-
-            if(parent.cpcPlayerType == ENR_PlayerGeralt || parent.cpcPlayerType == ENR_PlayerCiri)
-            {
-                SleepOneFrame();
-                continue;
-            }
-
-            if(parent.lastcpcHead != parent.cpcHead && parent.cpcHead != 'none')
-            {
-                parent.EquipNewItem(parent.ghost.GetInventory(), parent.last_eq_head, parent.cpcHead);
-                parent.headOverride = true;
-                
-                parent.unmountHair();
-                parent.hideHair = true;
-            }
-
-            if(parent.lastcpcHair != parent.cpcHair && parent.cpcHair != "none")
-            {
-                parent.cpcHairTemp = updateTemplate(parent.cpcHair, parent.cpcHairTemp);
-
-                parent.unmountHair();
-                parent.hideHair = true;
-            }
-            else if(parent.cpcHair == "none")
-            {
-                parent.unmountHair();
-                parent.removeTemplate(parent.cpcHairTemp);
-                parent.hideHair = true;
-            }
-
-            if(parent.cpcItem10 == "EquipmentMode")
-            {
-                parent.lastcpcHead = parent.cpcHead;
-                parent.lastcpcHair = parent.cpcHair;
-                removeTemplatesNoHead();
-                SleepOneFrame();
-                continue;
-            }
-
-            if(parent.lastcpcBody != parent.cpcBody && parent.cpcBody != "none")
-            {
-                parent.cpcBodyTemp = updateTemplate(parent.cpcBody, parent.cpcBodyTemp);
-                parent.hideBody = true;
-            }
-            else if(parent.cpcBody == "none")
-            {
-                parent.removeTemplate(parent.cpcBodyTemp);
-            }
-
-            if(parent.lastcpcTorso != parent.cpcTorso && parent.cpcTorso != "none")
-            {
-                parent.cpcTorsoTemp = updateTemplate(parent.cpcTorso, parent.cpcTorsoTemp);
-                parent.hideBody = true;
-            }
-            else if(parent.cpcTorso == "none")
-            {
-                parent.removeTemplate(parent.cpcTorsoTemp);
-            }
-
-            if(parent.lastcpcArms != parent.cpcArms && parent.cpcArms != "none")
-            {
-                parent.cpcArmsTemp = updateTemplate(parent.cpcArms, parent.cpcArmsTemp);
-                parent.hideBody = true;
-            }
-            else if(parent.cpcArms == "none")
-            {
-                parent.removeTemplate(parent.cpcArmsTemp);
-            }
-
-            if(parent.lastcpcGloves != parent.cpcGloves && parent.cpcGloves != "none")
-            {
-                parent.cpcGlovesTemp = updateTemplate(parent.cpcGloves, parent.cpcGlovesTemp);
-                parent.hideBody = true;
-            }
-            else if(parent.cpcGloves == "none")
-            {
-                parent.removeTemplate(parent.cpcGlovesTemp);
-            }
-
-            if(parent.lastcpcDress != parent.cpcDress && parent.cpcDress != "none")
-            {
-                parent.cpcDressTemp = updateTemplate(parent.cpcDress, parent.cpcDressTemp);
-                parent.hideBody = true;
-            }
-            else if(parent.cpcDress == "none")
-            {
-                parent.removeTemplate(parent.cpcDressTemp);
-            }
-
-            if(parent.lastcpcLegs != parent.cpcLegs && parent.cpcLegs != "none")
-            {
-                parent.cpcLegsTemp = updateTemplate(parent.cpcLegs, parent.cpcLegsTemp);
-                parent.hideBody = true;
-            }
-            else if(parent.cpcLegs == "none")
-            {
-                parent.removeTemplate(parent.cpcLegsTemp);
-            }
-
-            if(parent.lastcpcShoes != parent.cpcShoes && parent.cpcShoes != "none")
-            {
-                parent.cpcShoesTemp = updateTemplate(parent.cpcShoes, parent.cpcShoesTemp);
-                parent.hideBody = true;
-            }
-            else if(parent.cpcShoes == "none")
-            {
-                parent.removeTemplate(parent.cpcShoesTemp);
-            }
-
-            if(parent.lastcpcMisc != parent.cpcMisc && parent.cpcMisc != "none")
-            {
-                parent.cpcMiscTemp = updateTemplate(parent.cpcMisc, parent.cpcMiscTemp);
-            }
-            else if(parent.cpcMisc == "none")
-            {
-                parent.removeTemplate(parent.cpcMiscTemp);
-            }
-
-            if(parent.lastcpcItem1 != parent.cpcItem1 && parent.cpcItem1 != "none")
-            {
-                parent.cpcItem1Temp = updateTemplate(parent.cpcItem1, parent.cpcItem1Temp);
-            }
-            else if(parent.cpcItem1 == "none")
-            {
-                parent.removeTemplate(parent.cpcItem1Temp);
-            }
-
-            if(parent.lastcpcItem2 != parent.cpcItem2 && parent.cpcItem2 != "none")
-            {
-                parent.cpcItem2Temp = updateTemplate(parent.cpcItem2, parent.cpcItem2Temp);
-            }
-            else if(parent.cpcItem2 == "none")
-            {
-                parent.removeTemplate(parent.cpcItem2Temp);
-            }
-
-            if(parent.lastcpcItem3 != parent.cpcItem3 && parent.cpcItem3 != "none")
-            {
-                parent.cpcItem3Temp = updateTemplate(parent.cpcItem3, parent.cpcItem3Temp);
-            }
-            else if(parent.cpcItem3 == "none")
-            {
-                parent.removeTemplate(parent.cpcItem3Temp);
-            }
-
-            if(parent.lastcpcItem4 != parent.cpcItem4 && parent.cpcItem4 != "none")
-            {
-                parent.cpcItem4Temp = updateTemplate(parent.cpcItem4, parent.cpcItem4Temp);
-            }
-            else if(parent.cpcItem4 == "none")
-            {
-                parent.removeTemplate(parent.cpcItem4Temp);
-            }
-
-            if(parent.lastcpcItem5 != parent.cpcItem5 && parent.cpcItem5 != "none")
-            {
-                parent.cpcItem5Temp = updateTemplate(parent.cpcItem5, parent.cpcItem5Temp);
-            }
-            else if(parent.cpcItem5 == "none")
-            {
-                parent.removeTemplate(parent.cpcItem5Temp);
-            }
-
-            if(parent.lastcpcItem6 != parent.cpcItem6 && parent.cpcItem6 != "none")
-            {
-                parent.cpcItem6Temp = updateTemplate(parent.cpcItem6, parent.cpcItem6Temp);
-            }
-            else if(parent.cpcItem6 == "none")
-            {
-                parent.removeTemplate(parent.cpcItem6Temp);
-            }
-
-            if(parent.lastcpcItem7 != parent.cpcItem7 && parent.cpcItem7 != "none")
-            {
-                parent.cpcItem7Temp = updateTemplate(parent.cpcItem7, parent.cpcItem7Temp);
-            }
-            else if(parent.cpcItem7 == "none")
-            {
-                parent.removeTemplate(parent.cpcItem7Temp);
-            }
-
-            if(parent.lastcpcItem8 != parent.cpcItem8 && parent.cpcItem8 != "none")
-            {
-                parent.cpcItem8Temp = updateTemplate(parent.cpcItem8, parent.cpcItem8Temp);
-            }
-            else if(parent.cpcItem8 == "none")
-            {
-                parent.removeTemplate(parent.cpcItem8Temp);
-            }
-
-            if(parent.lastcpcItem9 != parent.cpcItem9 && parent.cpcItem9 != "none")
-            {
-                parent.cpcItem9Temp = updateTemplate(parent.cpcItem9, parent.cpcItem9Temp);
-            }
-            else if(parent.cpcItem9 == "none")
-            {
-                parent.removeTemplate(parent.cpcItem9Temp);
-            }
-
-            if(parent.lastcpcItem10 != parent.cpcItem10 && parent.cpcItem10 != "none")
-            {
-                parent.cpcItem10Temp = updateTemplate(parent.cpcItem10, parent.cpcItem10Temp);
-            }
-            else if(parent.cpcItem10 == "none")
-            {
-                parent.removeTemplate(parent.cpcItem10Temp);
-            }
-
-            parent.lastcpcHead = parent.cpcHead;
-            parent.lastcpcHair = parent.cpcHair;
-            parent.lastcpcBody = parent.cpcBody;
-            parent.lastcpcTorso = parent.cpcTorso;
-            parent.lastcpcArms = parent.cpcArms;
-            parent.lastcpcGloves = parent.cpcGloves;
-            parent.lastcpcDress = parent.cpcDress;
-            parent.lastcpcLegs = parent.cpcLegs;
-            parent.lastcpcShoes = parent.cpcShoes;
-            parent.lastcpcMisc = parent.cpcMisc;
-            parent.lastcpcItem1 = parent.cpcItem1;
-            parent.lastcpcItem2 = parent.cpcItem2;
-            parent.lastcpcItem3 = parent.cpcItem3;
-            parent.lastcpcItem4 = parent.cpcItem4;
-            parent.lastcpcItem5 = parent.cpcItem5;
-            parent.lastcpcItem6 = parent.cpcItem6;
-            parent.lastcpcItem7 = parent.cpcItem7;
-            parent.lastcpcItem8 = parent.cpcItem8;
-            parent.lastcpcItem9 = parent.cpcItem9;
-            parent.lastcpcItem10 = parent.cpcItem10;
+            parent.lastWoPlayerType = parent.woPlayerType;
 
             SleepOneFrame();
         }

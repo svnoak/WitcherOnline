@@ -23,8 +23,8 @@ negative indices for metadata (`-1` sender name, `-2` player id, `-4` local name
 | Opcode | Rate | Carries | Gather (send) | Apply (recv) |
 | --- | --- | --- | --- | --- |
 | `MOVE` | 20 ms | position | `SendMovementPayload` (dllmain) | `WO_ApplyMovement` → `updatePlayerMovement` |
-| `UPDATE1A/1B` | 50 ms | full player state (73 fields) | `wo_get1` | `WO_ApplyUpdate1` → `updatePlayerData` |
-| `UPDATE2A/2B` | 500 ms | appearance / CPC | `wo_get2` | `WO_ApplyUpdate2` → `updatePlayerData2` |
+| `UPDATE1A/1B` | 50 ms | full player state (69 fields; field 41 is unused, always `none`) | `wo_get1` | `WO_ApplyUpdate1` → `updatePlayerData` |
+| `UPDATE2A/2B` | 500 ms | player type: 0 Geralt, 1 Ciri (field 1 is a placeholder) | `wo_get2` | `WO_ApplyUpdate2` → `updatePlayerData2` |
 | `UPDATE3` | 100 ms | gwent / trade | `wo_get3` | `WO_ApplyUpdate3` → `updatePlayerData3` |
 | `UPDATE4` | 50 ms | party / time / dialog / **sync** | `wo_get4` | `WO_ApplyUpdate4` → `updatePlayerData4` |
 

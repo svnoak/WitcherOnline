@@ -7,7 +7,7 @@
   </a>
 </div>
 
-**Witcher Online** is a mod that adds multiplayer to *The Witcher 3: Wild Hunt*, turning your single player experience into an MMO experience. Join servers to play with your friends, customize your character using [Custom Player Characters](https://www.nexusmods.com/witcher3/mods/5940) and relax in taverns using [Chill Out](https://www.nexusmods.com/witcher3/mods/6402). Play Gwent and join parties with other players. Chat with strangers and perform emotes to roleplay with other players. Complete quests alongside friends.
+**Witcher Online** is a mod that adds multiplayer to *The Witcher 3: Wild Hunt*, turning your single player experience into an MMO experience. Join servers to play with your friends. Play Gwent and join parties with other players. Chat with strangers and perform emotes to roleplay with other players. Complete quests alongside friends.
 
 ## Getting started
 To play Witcher Online, go to the [nexus page](https://www.nexusmods.com/witcher3/mods/11590).
@@ -18,9 +18,9 @@ Special thanks to Werasik2aa for his [multiplayer implementation](https://github
 
 ## Features / Playguide
 
-Full movement, combat, and appearance sync with other players. Perform emotes and send chat to other players using the player menu or in-game console. Morph into various animals, ride horses and boats with other players.
+Full movement, combat, and appearance sync with other players. Perform emotes and send chat to other players using the player menu or in-game console. Ride horses and boats with other players.
 
-Sit down at tables and benches using Chill Out and change into any character in the game with Custom Player Characters.
+No other gameplay mods are required.
 
 Play Gwent with other players, using the cards in your deck. Play Timed or Normal mode and place bets.
 
@@ -35,11 +35,6 @@ This mod is designed to turn *The Witcher 3* into an MMO experience, where you c
 Join the public server to wander the world with lots of other players.
 
 ![MMO Experience](assets/mmo.gif)
-
-### Chill Out
-Sit down in taverns and other locations throughout the world.
-
-![Chill Out](assets/chill.gif)
 
 ### Party System
 Join a party with other players to synchronize time, weather, and cutscene dialog choices.

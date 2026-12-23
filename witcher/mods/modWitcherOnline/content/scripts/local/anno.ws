@@ -325,13 +325,6 @@ function ShouldPerformFriendlyAction( actor : CActor, inputHeading, attackAngle,
     return wrappedMethod(actor, inputHeading, attackAngle, clearanceMin, clearanceMax);
 }
 
-// cpc
-@addMethod(NR_PlayerManager)
-function mpghosts_GetHeads() : array< name >
-{
-    return m_headNames;
-}
-
 @wrapMethod(CR4Player)
 function PrepareToAttack( optional target : CActor, optional action : EBufferActionType )
 {
@@ -488,10 +481,6 @@ function OnCallSelectItem(itemId : SItemUniqueId)
             {
                 itemName = theGame.r_getMultiplayerClient().getChatInventory().GetItemName(itemId);
             }
-            else if(m_selectedItemCategory == 2)
-            {
-                itemName = theGame.r_getMultiplayerClient().getMorphInventory().GetItemName(itemId);
-            }
         }
         else
         {
@@ -506,10 +495,6 @@ function OnCallSelectItem(itemId : SItemUniqueId)
             else if(m_selectedItemCategory == 2)
             {
                 itemName = theGame.r_getMultiplayerClient().getChatInventory().GetItemName(itemId);
-            }
-            else if(m_selectedItemCategory == 3)
-            {
-                itemName = theGame.r_getMultiplayerClient().getMorphInventory().GetItemName(itemId);
             }
         }
         
@@ -566,22 +551,6 @@ function OnCallSelectItem(itemId : SItemUniqueId)
         else if(itemName == 'wo_chat13')
         {
             mpghosts_chat("Nice outfit");
-        }
-        else if(itemName == 'wo_morph1')
-        {
-            mpghosts_morph('cat');
-        }
-        else if(itemName == 'wo_morph2')
-        {
-            mpghosts_morph('fox');
-        }
-        else if(itemName == 'wo_morph3')
-        {
-            mpghosts_morph('owl');
-        }
-        else if(itemName == 'wo_morph4')
-        {
-            mpghosts_morph('crow');
         }
         else if(StrBeginsWith(itemName, "wo_emote"))
         {
@@ -787,10 +756,6 @@ function OnItemSelected( itemId : SItemUniqueId )
         {
             m_fxSetItemDescription.InvokeSelfOneArg( FlashArgString( GetLocStringById(2111114096)) );
         }
-        else if(m_selectedItemCategory == 2)
-        {
-            m_fxSetItemDescription.InvokeSelfOneArg( FlashArgString( GetLocStringById(2111114095)) );
-        }
     }
     else if(m_DataObject.wo_isGwent)
     {
@@ -821,8 +786,8 @@ function OnChangeCategory( id : int )
         m_selectedItemCategory += id;
 
         if (m_selectedItemCategory < 0)
-            m_selectedItemCategory = 2;
-        else if (m_selectedItemCategory > 2)
+            m_selectedItemCategory = 1;
+        else if (m_selectedItemCategory > 1)
             m_selectedItemCategory = 0;
 
         switch(m_selectedItemCategory)
@@ -838,13 +803,6 @@ function OnChangeCategory( id : int )
                 locString = GetLocStringById(2111114098);
                 m_tradeInventory = new W3GuiSelectItemComponent in theGame.GetGuiManager();
                 m_tradeInventory.Initialize( theGame.r_getMultiplayerClient().getChatInventory() );
-                m_tradeInventory.ignorePosition = true;
-                m_tradeInventory.SetFilterType( IFT_None );
-                break;
-            case 2:
-                locString = GetLocStringById(2111114097);
-                m_tradeInventory = new W3GuiSelectItemComponent in theGame.GetGuiManager();
-                m_tradeInventory.Initialize( theGame.r_getMultiplayerClient().getMorphInventory() );
                 m_tradeInventory.ignorePosition = true;
                 m_tradeInventory.SetFilterType( IFT_None );
                 break;
@@ -865,8 +823,8 @@ function OnChangeCategory( id : int )
         m_selectedItemCategory += id;
 
         if (m_selectedItemCategory < 0)
-            m_selectedItemCategory = 3;
-        else if (m_selectedItemCategory > 3)
+            m_selectedItemCategory = 2;
+        else if (m_selectedItemCategory > 2)
             m_selectedItemCategory = 0;
 
         switch(m_selectedItemCategory)
@@ -889,13 +847,6 @@ function OnChangeCategory( id : int )
                 locString = GetLocStringById(2111114098);
                 m_tradeInventory = new W3GuiSelectItemComponent in theGame.GetGuiManager();
                 m_tradeInventory.Initialize( theGame.r_getMultiplayerClient().getChatInventory() );
-                m_tradeInventory.ignorePosition = true;
-                m_tradeInventory.SetFilterType( IFT_None );
-                break;
-            case 3:
-                locString = GetLocStringById(2111114097);
-                m_tradeInventory = new W3GuiSelectItemComponent in theGame.GetGuiManager();
-                m_tradeInventory.Initialize( theGame.r_getMultiplayerClient().getMorphInventory() );
                 m_tradeInventory.ignorePosition = true;
                 m_tradeInventory.SetFilterType( IFT_None );
                 break;
@@ -1218,17 +1169,9 @@ public function WO_RefreshCompanionHud(party : array<r_RemotePlayer>)
         
         m_fxSetVitalitySFF.InvokeSelfOneArg(FlashArgNumber(party[0].health));
 
-        if(party[0].cpcPlayerType == ENR_PlayerCiri)
+        if(party[0].woPlayerType == WOPT_Ciri)
         {
             m_fxSetPortraitSFF.InvokeSelfOneArg(FlashArgString("icons/characters/journal_ciri.png"));
-        }
-        else if(party[0].cpcPlayerType == ENR_PlayerWitcheress)
-        {
-            m_fxSetPortraitSFF.InvokeSelfOneArg(FlashArgString("icons/characters/journal_keira.png"));
-        }
-        else if(party[0].cpcPlayerType == ENR_PlayerSorceress)
-        {
-            m_fxSetPortraitSFF.InvokeSelfOneArg(FlashArgString("icons/characters/journal_yenn.png"));
         }
         else
         {
@@ -1244,17 +1187,9 @@ public function WO_RefreshCompanionHud(party : array<r_RemotePlayer>)
         m_fxSetNameSFF.InvokeSelfOneArg(FlashArgString(party[1].username));
         m_fxSetVitalitySFF.InvokeSelfOneArg(FlashArgNumber(party[1].health));
 
-        if(party[1].cpcPlayerType == ENR_PlayerCiri)
+        if(party[1].woPlayerType == WOPT_Ciri)
         {
             m_fxSetPortraitSFF.InvokeSelfOneArg(FlashArgString("icons/characters/journal_ciri.png"));
-        }
-        else if(party[1].cpcPlayerType == ENR_PlayerWitcheress)
-        {
-            m_fxSetPortraitSFF.InvokeSelfOneArg(FlashArgString("icons/characters/journal_keira.png"));
-        }
-        else if(party[1].cpcPlayerType == ENR_PlayerSorceress)
-        {
-            m_fxSetPortraitSFF.InvokeSelfOneArg(FlashArgString("icons/characters/journal_yenn.png"));
         }
         else
         {
@@ -1272,92 +1207,14 @@ public function WO_RefreshCompanionHud(party : array<r_RemotePlayer>)
 
         m_fxSetVitality2SFF.InvokeSelfOneArg(FlashArgNumber(party[0].health));
 
-        if(party[0].cpcPlayerType == ENR_PlayerCiri)
+        if(party[0].woPlayerType == WOPT_Ciri)
         {
             m_fxSetPortrait2SFF.InvokeSelfOneArg(FlashArgString("icons/characters/journal_ciri.png"));
-        }
-        else if(party[0].cpcPlayerType == ENR_PlayerWitcheress)
-        {
-            m_fxSetPortrait2SFF.InvokeSelfOneArg(FlashArgString("icons/characters/journal_keira.png"));
-        }
-        else if(party[0].cpcPlayerType == ENR_PlayerSorceress)
-        {
-            m_fxSetPortrait2SFF.InvokeSelfOneArg(FlashArgString("icons/characters/journal_yenn.png"));
         }
         else
         {
             m_fxSetPortrait2SFF.InvokeSelfOneArg(FlashArgString("icons/characters/journal_geralt.png"));
         }
-    }
-}
-
-@wrapMethod(ChillOut)
-function InitGroups() 
-{
-    var area: EAreaName;
-    var areaName: name;
-    wrappedMethod();
-
-    // Remastered Chill Out: CO_CurrentArea(out areaName) returns the classic area int.
-    area = CO_CurrentArea(areaName);
-
-    if (area == AN_NMLandNovigrad) {
-        
-    } else if (area == AN_Skellige_ArdSkellig) {
-
-    } else if (area == AN_Kaer_Morhen) {
-
-    } else if (area == AN_Prologue_Village) {
-        WO_WhiteOrchard(this, m_groups);
-    } else if (area == AN_Prologue_Village_Winter) {
-        WO_WhiteOrchard(this, m_groups);
-    } else if (area == AN_Wyzima) {
-
-    } else if ((int)area == 11) { // AN_Dlc_Bob / AN_Bob (Toussaint); the enum constant was removed in Remastered
-        WO_Bob(this, m_groups);
-    }
-}
-
-function WO_Bob(self: IScriptable, out groups: array<CO_SpotEntGroup>) 
-{
-    var group: CO_SpotEntGroup;
-
-    group = new CO_SpotEntGroup in self;
-    group.tag = 'wo_bob';
-    groups.PushBack(group);
-
-    group.Add(ChillSpot(Vector(-605.967529, -1429.678101, 84.242104), EulerAngles(0, -93.045372), CST_Chair));
-
-    group.Add(ChillSpot(Vector(-586.438538, -1420.142, 84.757736), EulerAngles(0, 93.171272), CST_Chair));
-    group.Add(ChillSpot(Vector(-586.457458, -1429.595, 84.736206), EulerAngles(0, 89.509407), CST_Chair));
-
-    group.Add(ChillSpot(Vector(-588.891, -1403.756958, 84.718536), EulerAngles(0, 178.715973), CST_Chair));
-
-    group.Add(ChillSpot(Vector(-599.513611, -1422.512, 84.796898), EulerAngles(0, -88.679054), CST_Chair));
-
-    group.Add(ChillSpot(Vector(-568.422, -1426.960693, 88.986076), EulerAngles(0, -179.185318), CST_Chair));
-
-    group.Add(ChillSpot(Vector(-597.734, -1291.977539, 101.653915), EulerAngles(0, -0.093154), CST_Chair));
-}
-
-function WO_WhiteOrchard(self: IScriptable, out groups: array<CO_SpotEntGroup>) 
-{
-    var group: CO_SpotEntGroup;
-    var winter: bool;
-    winter = theGame.GetWorld().GetDepotPath() == "levels\prolog_village_winter\prolog_village.w2w";
-
-    group = new CO_SpotEntGroup in self;
-    group.tag = 'wo_velen';
-    groups.PushBack(group);
-
-    group.Add(ChillSpot(Vector(53.5, 7.262, 2.354600), EulerAngles(0, -83.447166), CST_Table)); // +
-    group.Add(ChillSpot(Vector(55.219,  6.423944, 2.353349), EulerAngles(0, 98.897591), CST_Table));
-    group.Add(ChillSpot(Vector(55.1,  7.586, 2.353349), EulerAngles(0, 98.897591), CST_Table)); // -
-
-    if (!winter)
-    {
-        group.Add(ChillSpot(Vector(60.20, 8.767, 2.353349), EulerAngles(0, 98.897591), CST_Table)); // +
-        group.Add(ChillSpot(Vector(58.649, 8.507, 2.353348), EulerAngles(0, -87.870636), CST_Table));
     }
 }
 
@@ -1367,7 +1224,7 @@ function SetInventoryFlashObjectForItem( item : SItemUniqueId, out flashObject :
     wrappedMethod(item, flashObject);
 
     if(thePlayer.IsCiri() && (_inv.ItemHasTag(item, 'TimedGwent') || _inv.ItemHasTag(item, 'NormalGwent') || _inv.ItemHasTag(item, 'Emote') || _inv.ItemHasTag(item, 'Chat')
-     || _inv.ItemHasTag(item, 'Morph') || _inv.ItemHasTag(item, 'PlayerMenu')))
+     || _inv.ItemHasTag(item, 'PlayerMenu')))
     {
         flashObject.SetMemberFlashBool( "cantEquip", false );
     }

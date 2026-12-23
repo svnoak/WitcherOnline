@@ -5,8 +5,8 @@ Three cooperating pieces, one per process.
 ```
    The Witcher 3 (game process)                      Host machine
  ┌───────────────────────────────┐              ┌──────────────────────┐
- │ WitcherScript (.ws, in mods/)  │              │ WitcherServer.jar     │
- │   client.ws  killSync.ws  ...  │   UDP        │  (pure Java, no deps) │
+ │ WitcherScript (.ws, in mods/)  │              │ server (Go)           │
+ │   client.ws  killSync.ws  ...  │   UDP        │  (stdlib only)        │
  │        │  WO_Send / WO_Poll    │  tab-sep     │                       │
  │        ▼  (native imports)     │  text pkts   │  relays update pkts   │
  │ WitcherOnlineClient.asi (C++)  │◄────────────►│  to all other players │
@@ -15,7 +15,7 @@ Three cooperating pieces, one per process.
  │        ▼  (shared .asi)        │                        ▲
  │ WitcherNativeBridge.asi        │              UDP        │
  │   (hooks the script VM)        │       ┌───────────────────────────┐
- └───────────────────────────────┘       │ WOTestBot (dev-only Java) │
+ └───────────────────────────────┘       │ testbot (dev-only Go)     │
    loaded by dinput8.dll (ASI loader)     │  fake player / log client │
                                           └───────────────────────────┘
 ```
@@ -34,6 +34,7 @@ recompiled by the game at launch when mod files change. Fork files under `local/
 | `monsterSync.ws` | rung 3: authority election, monster position report, target recording, idle drift tick |
 | `devCmd.ws` | test tooling: bot→game command channel (`spawn`, `dbg`, `nudgetest`, …) |
 | `monsterPuppet.ws` | rung 4 (branch `rung4-monster-authority`): forced follow-tree puppeting of matched copies |
+| `playerType.ws` | Geralt or Ciri: the two bodies a player can have |
 | `areaCompat.ws` | Remastered area-name ↔ enum helpers |
 | `lobby.ws` | lobbies: `WO_Lobby` native, main-menu "Lobby" list, Escape-menu "Open lobby", console commands |
 | `liveMenus.ws` | menus do not pause the world while others are online |
@@ -54,7 +55,7 @@ thread parses inbound packets into an inbound queue that `WO_Poll`/`WO_Str` drai
 It **drops an inbound UPDATE3/4 whose fields equal the previous one from that sender**
 (see LEARNINGS.md). Also hosts the `dbg` debug tag → `WitcherOnline.log`.
 
-**Server** (`server/`, builds `WitcherServer.jar`)
+**Server** (`server/`, Go, builds `server/bin/server`)
 Stateless relay + player registry. Receives tab-separated UDP packets, assigns
 player ids, broadcasts update packets to **all** connected players (including the
 sender — clients ignore their own echo), handles bans/whitelist/username
@@ -63,11 +64,10 @@ fields verbatim, which is why sync features need no server changes.
 Timing: `MOVE` and `UPDATE4` are forwarded the moment they arrive. `UPDATE1/2/3` are
 stored per player and rebroadcast as snapshots every 100 ms (last value wins). UPDATE4
 was snapshotted too until 2026-10-24; at a 50 ms client rate that dropped every other
-packet and could overwrite a seq event with the next one. The jar is not rebuilt by
-`check-build.cmd` (it compiles to `server/out`): rebuild with
-`jar cfe server\WitcherServer.jar WitcherServer -C server\out .` and restart the server.
+packet and could overwrite a seq event with the next one. The last UPDATE4 is also repeated
+on the tick; receivers drop the duplicate.
 
-**Test bot** (`server/tools/WOTestBot.java`, dev-only)
+**Test bot** (`server/testbot`, Go, dev-only)
 A headless fake player: follows a real player's broadcasts, joins their party,
 emits kill/damage/assist events, reports a fake monster position (`spawnmon`) so it
 can act as the rung-3/4 authority, and sends **dev commands** that the game
@@ -86,7 +86,7 @@ executes (`spawn wolf 2 8`, `cmd puppet 1`, …). Driven by lines written to
 ## Data flow for monster positions (rung 3) and puppets (rung 4)
 
 ```
- authority's game (smallest username in party)         non-authority's game
+ authority's game (party leader)                      non-authority's game
  ───────────────────────────────────────────            ─────────────────────────────────────────
  every 50 ms (wo_get4):                                  on each UPDATE4 from the authority:
    WO_GatherMonsterData: up to 6 hostiles  ──UPDATE4──►   WO_HandleRemoteMonsters(gp)
@@ -133,7 +133,7 @@ disagree, that disagreement *is* the finding (see LEARNINGS.md).
 
 ## Lobbies (in-game host + LAN discovery)
 
-A game can host instead of joining the Java server. `client/HostRelay.cpp` is a C++ port of
+A game can host instead of joining the server. `client/HostRelay.cpp` is a C++ port of
 the server's relay core, running inside `WitcherOnlineClient.asi`. It registers players by
 username and assigns ids. It forwards MOVE and UPDATE4 on receipt, rebroadcasts UPDATE1/2/3
 every 100 ms and drops a player after 5 s of silence. It leaves out bans, whitelist,
@@ -173,6 +173,18 @@ ordinary client on `127.0.0.1`, so script code cannot tell a lobby from the serv
   Console: `wohost`, `wojoin <ip>`, `wolobbies`, `wojoinlan <i>`, `woleave`, `wostatus`.
 - **Internet play** needs the host's UDP port forwarded (no NAT traversal yet).
 
+## No other mods
+
+The scripts reference nothing outside this repository, the base game and the native bridge.
+Two companion mods were dropped because every update of theirs could break compilation:
+
+- **Custom Player Characters**: players appear as Geralt or Ciri, with their real equipment.
+  Playing as another character, and the animal morphs, are gone.
+- **Chill Out**: sitting on benches and chairs is gone. The emotes for sitting, lying down and
+  so on are the mod's own and stay.
+
+`WitcherNativeBridge.asi` stays: it is the hook that lets scripts call the client DLL.
+
 ## Install layout (per machine)
 
 ```
@@ -182,5 +194,4 @@ bin/config/r4game/user_config_matrix/pc/modWitcherOnline.xml
 bin/config/base/general.ini      (DBGConsoleOn=true)
 mods/modWitcherOnline/  mods/modNativeBridge/
 dlc/dlcWitcherOnline/
-+ Nexus deps: Custom Player Characters, Chill Out (Remastered-compatible)
 ```
