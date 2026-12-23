@@ -92,48 +92,62 @@ func (t *timeline) markRead(seq int) {
 	t.read = max(t.read, seq)
 }
 
-// followGameLog adds what the game writes to its log. The game empties the file each time
-// it starts.
-func (s *session) followGameLog(ctx context.Context) {
-	var offset int64
-	var partial []byte
-	complaint := ""
-	for first := true; ; first = false {
-		data, size, err := readFrom(s.gameLog, offset)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			offset, partial = 0, nil
-		case err != nil:
-			if err.Error() != complaint {
-				complaint = err.Error()
-				s.log.add("game", "cannot read the log: "+complaint)
-			}
-		case size < offset:
-			s.log.add("game", "--- the game was restarted ---")
-			offset, partial = 0, nil
-			continue
-		default:
-			complaint = ""
-			offset += int64(len(data))
-			partial = append(partial, data...)
-			for {
-				line, rest, ok := bytes.Cut(partial, []byte("\n"))
-				if !ok {
-					break
-				}
-				s.log.add("game", string(line))
-				partial = rest
-			}
-		}
-		if first {
-			s.log.markRead(s.log.position()) // history from before the session is not news
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(100 * time.Millisecond):
-		}
+// gameTail adds what the game writes to its log. The game empties the file each time it
+// starts.
+type gameTail struct {
+	path      string
+	log       *timeline
+	offset    int64
+	partial   []byte
+	complaint string
+}
+
+func (g *gameTail) poll() {
+	data, size, err := readFrom(g.path, g.offset)
+	if errors.Is(err, fs.ErrNotExist) {
+		g.offset, g.partial = 0, nil
+		return
 	}
+	if err != nil {
+		if err.Error() != g.complaint {
+			g.complaint = err.Error()
+			g.log.add("game", "cannot read the log: "+g.complaint)
+		}
+		return
+	}
+	g.complaint = ""
+	if size < g.offset {
+		g.log.add("game", "--- the game was restarted ---")
+		g.offset, g.partial = 0, nil
+		return
+	}
+	g.offset += int64(len(data))
+	g.partial = append(g.partial, data...)
+	for {
+		line, rest, ok := bytes.Cut(g.partial, []byte("\n"))
+		if !ok {
+			return
+		}
+		g.log.add("game", string(line))
+		g.partial = rest
+	}
+}
+
+// followGameLog reads what is there now, which is not news, and then keeps following.
+func (s *session) followGameLog(ctx context.Context) {
+	tail := &gameTail{path: s.gameLog, log: s.log}
+	tail.poll()
+	s.log.markRead(s.log.position())
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(100 * time.Millisecond):
+				tail.poll()
+			}
+		}
+	}()
 }
 
 func readFrom(path string, offset int64) (data []byte, size int64, err error) {

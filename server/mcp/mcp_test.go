@@ -28,7 +28,7 @@ func newClient(t *testing.T) *client {
 	outR, outW := io.Pipe()
 	c := &client{t: t, in: inW, replies: make(chan map[string]any, 10), ended: make(chan struct{}), gameLog: s.gameLog}
 	ctx, cancel := context.WithCancel(context.Background())
-	go s.followGameLog(ctx)
+	s.followGameLog(ctx)
 	go func() {
 		defer close(c.ended)
 		defer outW.Close()

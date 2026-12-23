@@ -22,7 +22,7 @@ func main() {
 
 	s := newSession(*dir, filepath.Join(*game, "bin", "WitcherOnline", "WitcherOnline.log"))
 	defer s.stopAll()
-	go s.followGameLog(ctx)
+	s.followGameLog(ctx)
 
 	// The client ends the session by closing stdin; the server and bots end with it.
 	serve(ctx, os.Stdin, os.Stdout, s.tools())
