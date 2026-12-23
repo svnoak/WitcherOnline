@@ -34,6 +34,7 @@ func run() error {
 	port := flag.Int("port", 0, "UDP port (default: server.properties, then 40000)")
 	lobby := flag.String("lobby", "", "announce the server on the LAN under this name")
 	host := flag.String("host", "", "username of the hosting player, whose party guests join")
+	attached := flag.Bool("attached", false, "stop when standard input closes")
 	flag.Parse()
 
 	cfg, err := loadConfig(filepath.Join(*dir, "server.properties"))
@@ -100,7 +101,7 @@ func run() error {
 	go r.receive(conn)
 	go r.run(ctx.Done())
 	go func() {
-		if console(r, os.Stdin) {
+		if console(r, os.Stdin) || *attached {
 			stop()
 		}
 	}()

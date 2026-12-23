@@ -29,6 +29,8 @@
   in the same commit.
 - Read results from `bin/WitcherOnline/WitcherOnline.log` (the `WO_Dbg` trace), not
   from in-game notifications.
-- The test bot (`server/testbot`) is driven by writing lines to
+- Prefer the `witcher-online` MCP server (`server/mcp`, "MCP server" in `docs/TESTING.md`) for
+  running bots, spawning monsters and following logs during a test.
+- Without it, the test bot (`server/testbot`) is driven by writing lines to
   `server/tools/botcmd.txt`; its dev-command channel (`devCmd.ws`) is test tooling and
   must be disabled (`WO_DevCommandsEnabled()` → false) before any release.

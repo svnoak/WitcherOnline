@@ -440,6 +440,7 @@ const help = `commands:
   take on|off   take over monsters the player offers
   give          offer all the bot's monsters to the player
   hitme <amount> | questme [key] [objective...] | questlistme
+  say <text>    show a message in the player's game
   spawn [template] [count] [dist] | cmd <verb> [args...] | lobbies | log on|off | status | quit
 dev verbs (devCmd.ws): spawn, dbg, nudgetest, killnearest, dmgnearest, puppet, puppetmode, aggro, ...`
 
@@ -575,6 +576,9 @@ func (b *bot) command(line string) {
 
 	case "spawn":
 		b.dev("spawn", arg(0, "wolf"), arg(1, "1"), arg(2, "4"))
+	case "say":
+		// Shown in the player's game; the wire has no spaces.
+		b.dev("dbg", strings.ReplaceAll(strings.Join(args, "~"), "|", "/"))
 	case "cmd":
 		if len(args) == 0 {
 			logf("usage: cmd <verb> [args...]")

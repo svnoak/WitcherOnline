@@ -11,6 +11,7 @@ go test ./...
 ```
 
 `testbot/` is a fake player for testing alone: `go run ./testbot`, see `docs/TESTING.md`.
+`mcp/` lets Claude Code run the server and bots and follow the logs, see the same file.
 
 | Flag | `server.properties` | Meaning |
 |---|---|---|

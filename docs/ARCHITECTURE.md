@@ -75,6 +75,10 @@ executes (`spawn wolf 2 8`, `cmd puppet 1`, …). Driven by lines written to
 `server/tools/botcmd.txt`. The integration harness for solo testing. See
 [TESTING.md](TESTING.md).
 
+**MCP server** (`server/mcp`, Go, dev-only)
+Lets Claude Code run a test: starts the server and bots as child processes, passes on bot
+commands, and merges their output with the game's log into one timeline. See TESTING.md.
+
 ## Data flow for a synced hit (rung 2)
 
 1. You hit a monster → `CNewNPC.OnTakeDamage` wrap records {pos, name, amount} in `killSync.ws`.

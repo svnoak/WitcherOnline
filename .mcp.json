@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "witcher-online": {
+      "command": "go",
+      "args": ["run", "-C", "server", "./mcp", "-game", "F:\\Games\\Steam\\steamapps\\common\\The Witcher 3"]
+    }
+  }
+}

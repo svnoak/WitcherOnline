@@ -134,9 +134,9 @@ public function WO_RunDevCmd(cmd : string)
 
 	if(verb == "dbg")
 	{
-		// dbg|<text>
+		// dbg|<text>   (~ = space; the bot's "say")
 		WO_Dbg("DevCmd dbg: " + WO_DevArgStr(args, 0, ""));
-		theGame.GetGuiManager().ShowNotification("[bot] " + WO_DevArgStr(args, 0, ""));
+		theGame.GetGuiManager().ShowNotification("[bot] " + StrReplaceAll(WO_DevArgStr(args, 0, ""), "~", " "));
 	}
 	else if(verb == "spawn")
 	{

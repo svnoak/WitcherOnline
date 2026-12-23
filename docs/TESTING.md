@@ -58,7 +58,31 @@ Read results from `bin/WitcherOnline/WitcherOnline.log` (the `WO_Dbg` trace) rat
 than in-game notifications — the notification queue lags badly under load and hid a
 real result for us. The log is instant and complete, and is truncated at each game start.
 
+### MCP server (`server/mcp`): Claude in the second seat
+
+`.mcp.json` registers it, so Claude Code started in this folder **on the PC that runs the game**
+offers to use it. Approve it once, and correct the `-game` path there if the game is installed
+elsewhere. It needs Go 1.24+; check with `/mcp`.
+
+| Tool | What it does |
+|---|---|
+| `status` | what is running, and when the game last wrote its log |
+| `start_bot`, `stop_bot` | fake partners; several at once are fine |
+| `bot_command` | every bot command below: spawn monsters, hand them over, `say <text>` on your screen |
+| `start_server`, `stop_server` | only needed when a bot must host and lead |
+| `wait_for_log` | waits for a log line and returns what led up to it: following a fight live |
+| `read_logs` | game, server and bots in one timeline |
+
+A session: open a lobby from the Escape menu, tell Claude which checklist to run, and play.
+The server and bots stop when Claude Code closes. While they run, `check-build.cmd` cannot
+replace their programs in `server/bin`.
+
+Claude cannot see the screen, start the game or type in its console: tell it what you saw
+afterwards. The game must be running with `WO_DevCommandsEnabled()` on for spawning.
+
 ### Live log reader (two-seat loop)
+
+The same by hand, without MCP.
 
 The fastest loop we found: **one seat plays, the other seat tails the logs and drives
 the bot.** The second seat can be a person or an AI assistant with shell access. Start

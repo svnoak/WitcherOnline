@@ -2,13 +2,14 @@
 // follows a real player, joins their party (or leads one, see "lead"), and sends kill,
 // damage, monster and event reports on command.
 //
-//	testbot [host] [port] [botName]
+//	testbot [-attached] [host] [port] [botName]
 //
 // Commands come from the terminal and from tools/botcmd.txt; see docs/TESTING.md.
 package main
 
 import (
 	"bufio"
+	"flag"
 	"fmt"
 	"net"
 	"os"
@@ -23,7 +24,9 @@ func logf(format string, args ...any) {
 }
 
 func main() {
-	args := append(os.Args[1:], "", "", "")
+	attached := flag.Bool("attached", false, "take commands from standard input only, and quit when it closes")
+	flag.Parse()
+	args := append(flag.Args(), "", "", "")
 	host, port, name := orDefault(args[0], "127.0.0.1"), orDefault(args[1], "40000"), orDefault(args[2], "TestBot")
 
 	conn, err := net.Dial("udp", net.JoinHostPort(host, port))
@@ -46,11 +49,16 @@ func main() {
 			b.assist()
 		}
 	}()
-	go watchCommandFile(b)
+	if !*attached {
+		go watchCommandFile(b)
+	}
 
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
 		b.command(in.Text())
+	}
+	if *attached {
+		return
 	}
 	select {} // started without a terminal: botcmd.txt still works, "quit" exits
 }
