@@ -207,7 +207,7 @@ namespace wo_host
 
 		if (op == "MOVE")
 		{
-			// The Java server requires at least 8 fields for MOVE.
+			// The server requires at least 8 fields for MOVE.
 			size_t tabs = 0;
 			for (char c : fields)
 				if (c == '\t')

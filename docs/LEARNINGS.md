@@ -135,5 +135,3 @@ Read before touching scripts, the wire, or NPC AI. Newest at the bottom of each 
 - A **restarted** bot used to start devSeq at 0, below what the running game had already
   applied for that name → every command silently ignored. devSeq now starts from a
   time-based value: always above the old one, and a fresh game baselines on it.
-- On this machine plain `java` on PATH is broken ("could not find java.dll"); launch with
-  `C:\Users\Kim\.jdks\openjdk-21.0.2\bin\java.exe`, as the server does.

@@ -29,6 +29,6 @@
   in the same commit.
 - Read results from `bin/WitcherOnline/WitcherOnline.log` (the `WO_Dbg` trace), not
   from in-game notifications.
-- The test bot (`server/tools/WOTestBot.java`) is driven by writing lines to
+- The test bot (`server/testbot`) is driven by writing lines to
   `server/tools/botcmd.txt`; its dev-command channel (`devCmd.ws`) is test tooling and
   must be disabled (`WO_DevCommandsEnabled()` → false) before any release.

@@ -12,21 +12,19 @@ misalignment, and behavioral bugs — matched to the layers below.
 check-build.cmd
 ```
 
-Compiles the client ASI (C++), the server, the test bot, and runs the server unit
+Compiles the client ASI (C++), the Go server and the Go test bot, and runs the Go
 tests. Catches the **signature/keyword/link** class of regressions immediately. Run
 before every commit. Does **not** compile WitcherScript (see layer 3).
 
-## Layer 2 — server unit tests (automated)
-
-`server/tests/WOServerTest.java` — reflection-based tests of the pure helpers most
-likely to corrupt the wire silently: `escapeField`/`unescapeField` round-trip,
-`isInteger`, `isUpdateOpcode`, `normalizeIp`. Run by `check-build.cmd`, or alone:
+## Layer 2 — server and bot tests (automated)
 
 ```bat
-java -cp server\tests WOServerTest
+cd server && go test ./...
 ```
 
-Add a case here whenever you touch packet framing or validation.
+`relay_test.go` covers the relay rules (ids, usernames, forwarding, verbatim fields, bans);
+`testbot/bot_test.go` pins the bot's UPDATE4 fields to the numbers in PROTOCOL.md. Add a case
+whenever you touch packet framing or a field.
 
 ## Layer 3 — script compilation (manual, in-engine)
 
@@ -39,7 +37,7 @@ words, struct-on-call-result, array ownership, no ternary, …) are collected in
 
 ## Layer 4 — integration via the test bot (semi-automated)
 
-`WOTestBot` is a headless fake player speaking the real protocol through the real
+`server/testbot` is a headless fake player speaking the real protocol through the real
 server, so party/area/sequence gating is exercised end to end — solo. See
 `ARCHITECTURE.md`. Launchers: `start-server.cmd`, `start-testbot.cmd`.
 
@@ -51,8 +49,8 @@ ghost is visible; default on), `party <name>`,
 `spawnmon [hint] [offX] [offY]`, `stopmon`, `log on|off`, `status`, `quit`. Assist mode
 auto-emits damage while the followed player is in combat (default on). `spawnmon`
 reports a fake monster at (followed player + offset, default +5 m on X) in every
-UPDATE4 until `stopmon`; `start-testbot.cmd` names the bot `AAABot` so it sorts
-before your username and becomes the position authority (your game is the nudger).
+UPDATE4 until `stopmon`. Your game only acts on it when the bot leads the party you are in:
+see "Guest fight checklist".
 
 The bot's assist mode defaults to **on** every time it starts — turn it off (`assist off`)
 before any position/puppet test or it kills the wolves in seconds.
@@ -68,8 +66,8 @@ the bot.** The second seat can be a person or an AI assistant with shell access.
 the server and the bot headless, then watch all three logs through one filter:
 
 ```bat
-java -jar server\WitcherServer.jar > server.log
-java -cp server\tools WOTestBot 127.0.0.1 40000 AAABot < NUL > bot.log
+server\bin\server.exe -dir server < NUL > server.log
+server\bin\testbot.exe 127.0.0.1 40000 AAABot < NUL > bot.log
 tail -F server.log bot.log "F:\…\The Witcher 3\bin\WitcherOnline\WitcherOnline.log" ^
   | grep --line-buffered -E "Accepted username|dev cmd #|startup|DevCmd|DevSpawn|Puppet:|MonSync tick|new target|BLOCKED|error"
 ```
@@ -116,7 +114,8 @@ Prerequisite: enable **Sync Party Monster Positions (experimental)** in Options 
    `MonSync 'none' -> 'Wolf' drift=… new target`; over the next second it drifts toward the
    point 5 m beside you (`MonSync tick: 1 copies drifting …`). Nothing hostile nearby → `no match`.
 3. **Authority**: with the bot in your party, console `monauth` → log says `authority='AAABot'`.
-   Without the bot it says your own name (you would be authority → receiver skips, by design).
+   This needs the bot as party leader (`lead`, see "Guest fight checklist"); otherwise it says
+   your own name and the receiver skips, by design.
 4. **Bot-driven**: `spawn wolf 2 20` then `spawnmon wolf 5 0`. The log shows
    `MonSync 'wolf' -> 'Wolf' … new target` / `target refreshed` per bot report. Spawned-hostile
    wolves enter combat within a second, so expect only a few drift steps, then
@@ -154,6 +153,25 @@ unmistakable on screen.
 7. `cmd puppet 0` releases everything at once; `cmd puppetmode N` switches recipe (releases all).
    Known non-working recipes, kept for reference: bare follow tree at `BTAP_Emergency`
    (accepted, ignored); script-issued `ActionMoveToAsync` (rejected on NPCs).
+
+### Guest fight checklist (solo: the bot is the leader)
+
+Checks the guest half of `authority.ws` without a second PC. **Not yet run.** The open
+question it settles: does a puppet's swing really damage you?
+
+1. Start `start-guest-test.cmd`. In the game console: `wojoin 127.0.0.1`. In the bot window:
+   `assist off`, then `lead`. Your log: `Lobby: joined AAABot's party automatically`, then
+   `Authority: role 0 -> 2`.
+2. Bot: `spawn wolf 1 8`, then `spawnmon wolf 1.5 0`. Your log: `Puppet: mode 0 acquired 'Wolf'`;
+   the wolf comes to 1.5 m beside you and stops fighting on its own.
+3. Bot: `monstate 2`, and `monheading` so that the wolf faces you. It attacks every ~1.5 s.
+   - `Puppet: 'Wolf' HIT US, vitality A -> B`: the model holds.
+   - It swings through you and that line never appears: puppets cannot hurt guests. Then the
+     leader has to relay hits on ghosts again (`hitRelay.ws`; remove the `WO_CoopActive()` exit).
+4. Damage from the bot: `dmg 30` once, as the very first event after joining, must be applied.
+
+Area damage (needs `assist off`, any role): hit three wolves standing together with one Igni or
+bomb. The bot must log one `DMG report` per wolf hit, and one `KILL report` per wolf killed.
 
 ### Shared aggro checklist (branch `rung4-monster-authority`)
 
@@ -294,7 +312,7 @@ quest-list entry (SendAllQuests wrap).
 
 ### Lobby checklist (`HostRelay.cpp`, `lobby.ws`)
 
-Stop the Java server first if it runs on the same machine (port 40000), or set
+Stop the server first if it runs on the same machine (port 40000), or set
 `<HostPort>` in config.xml. The bot (`127.0.0.1 40000`) then joins whatever listens there.
 
 1. Main menu shows "Lobby" after Continue; it lists LAN lobbies (log: `Lobby: list -> …`).

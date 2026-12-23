@@ -401,13 +401,15 @@ bin/
 .DS_Store
 
 .idea/
-# Witcher Online — build artifacts & dev scratch (not source)
+
+# Witcher Online: build artifacts and dev scratch (not source)
 /dist/
-server/out/
-server/WitcherServer.jar
-server/tools/*.class
-server/tests/*.class
-server/tools/botcmd.txt
+/server/bin/
+/server/server
+/server/testbot/testbot
+/server/*.exe
+/server/server.properties
+/server/tools/botcmd.txt
 client/build/
 # Downloaded third-party tool (w3strings Remastered encoder)
 w3stringsr*.zip
