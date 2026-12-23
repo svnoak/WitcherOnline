@@ -6330,11 +6330,9 @@ statemachine class r_MultiplayerClient
         // reliable event channel (eventChannel.ws) -> fields 29-33
         list += " " + WO_GatherEvents();
 
-        // monster position nudge (see monsterSync.ws): slide targeted copies
-        // on this 50 ms tick, then append our own report " count hint x y z ..."
-        WO_TickCoopAuthority(); // authority.ws: leader runs enemies, guests puppet
-        WO_TickMonsterNudge();
-        WO_TickSharedAggro();   // sharedAggro.ws: runtime-toggled, no-op when off
+        WO_TickCoopAuthority(); // authority.ws: shared fights on/off with the lobby
+        WO_TickMonsters();      // monsterSync.ws: run our monsters, puppet the others'
+        WO_TickSharedAggro();   // sharedAggro.ws: monsters choose between us and party ghosts
         WO_TickDodgeWatch();    // hitRelay.ws: dodge grace window
         WO_TickLobbyParty();    // lobby.ws: join the lobby host's party automatically
         WO_TickDowned();        // downed.ws: bleed-out, revive and respawn

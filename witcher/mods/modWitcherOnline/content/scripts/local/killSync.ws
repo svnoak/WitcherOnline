@@ -66,7 +66,7 @@ public function WO_RecordMonsterKill(victim : CActor)
 	var i : int;
 
 	woKillQueuePos.PushBack(victim.GetWorldPosition());
-	woKillQueueHint.PushBack(WO_KillHintFor(victim));
+	woKillQueueHint.PushBack(WO_SyncHint((CNewNPC)victim));
 	woLastKillVictim = victim;
 
 	// The kill replaces any damage still queued for this monster. Sent after the kill, that
@@ -146,11 +146,28 @@ public function WO_FindSyncTarget(syncPos : Vector, nameHint : string) : CNewNPC
 	var bestHintMatch : bool;
 	var d : float;
 	var hintMatch : bool;
+	var m : WO_Monster;
+	var plain : string;
+	var gid : string;
 	var i : int;
 
 	if(!thePlayer)
 	{
 		return NULL;
+	}
+
+	// A shared monster is named exactly ("wolf#gid", monsterSync.ws). If that one is
+	// already dead here, nothing else may take its place.
+	if(StrSplitFirst(nameHint, "#", plain, gid))
+	{
+		m = WO_MonsterByGid(gid);
+		if(m)
+		{
+			if(m.npc && m.npc.IsAlive()) return m.npc;
+			return NULL;
+		}
+		if(woMonDone.Contains(gid)) return NULL;
+		nameHint = plain;
 	}
 
 	// Too far away to be the same encounter (also guards against coordinate
@@ -218,29 +235,35 @@ public function WO_FindSyncTarget(syncPos : Vector, nameHint : string) : CNewNPC
 public function WO_ApplySyncedKill(killPos : Vector, nameHint : string)
 {
 	var best : CNewNPC;
-	var xpBefore : int;
 
 	best = WO_FindSyncTarget(killPos, nameHint);
 
 	if(best)
 	{
-		// Debug feedback while the feature stabilizes.
-		theGame.GetGuiManager().ShowNotification("Sync kill: " + best.GetDisplayName());
-
-		// Guarded like synced damage: Kill() passes thePlayer as attacker, so without
-		// the flag our OnDeath hook took this for our own kill and reported it back,
-		// and the sender then killed the next matching monster: a kill cascade.
-		// thePlayer as attacker is also what makes vanilla grant the kill XP.
-		xpBefore = WO_TotalExp();
-		woApplyingSyncedDamage = true;
-		best.Kill('WO_KillSync', false, thePlayer);
-		woApplyingSyncedDamage = false;
-		WO_Dbg("KillSync: applied mirrored kill on '" + best.GetDisplayName() + "' xp " + xpBefore + " -> " + WO_TotalExp());
+		WO_KillSynced(best);
 	}
 	else
 	{
-		theGame.GetGuiManager().ShowNotification("Sync kill: no valid monster target");
+		WO_Dbg("KillSync: no target for '" + nameHint + "'");
 	}
+}
+
+// Kill our copy of a monster that died on another game.
+@addMethod(r_MultiplayerClient)
+public function WO_KillSynced(npc : CNewNPC)
+{
+	var xpBefore : int;
+
+	// Guarded like synced damage: Kill() passes thePlayer as attacker, so without
+	// the flag our OnDeath hook took this for our own kill and reported it back,
+	// and the sender then killed the next matching monster: a kill cascade.
+	// thePlayer as attacker is also what makes vanilla grant the kill XP.
+	WO_PuppetRelease(npc);
+	xpBefore = WO_TotalExp();
+	woApplyingSyncedDamage = true;
+	npc.Kill('WO_KillSync', false, thePlayer);
+	woApplyingSyncedDamage = false;
+	WO_Dbg("KillSync: applied mirrored kill on '" + npc.GetDisplayName() + "' xp " + xpBefore + " -> " + WO_TotalExp());
 }
 
 @addMethod(r_MultiplayerClient)
@@ -336,6 +359,7 @@ public function WO_RecordMonsterDamage(victim : CActor, amount : float)
 	var ev : WO_SyncedDamageEvent;
 	var nameHint : string;
 	var pos : Vector;
+	var m : WO_Monster;
 	var i : int;
 
 	if(amount <= 0)
@@ -343,7 +367,19 @@ public function WO_RecordMonsterDamage(victim : CActor, amount : float)
 		return;
 	}
 
-	nameHint = WO_KillHintFor(victim);
+	if(WO_CoopActive())
+	{
+		// Hitting a monster nobody runs makes it ours. For our own monsters the health in
+		// our report tells the others; a damage event on top would count twice.
+		m = WO_MonsterByNpc((CNewNPC)victim);
+		if(!m) m = WO_MonsterClaim((CNewNPC)victim);
+		if(m)
+		{
+			if(m.ownerName == getUsername()) return;
+		}
+	}
+
+	nameHint = WO_SyncHint((CNewNPC)victim);
 	pos = victim.GetWorldPosition();
 
 	// Merge with a queued event for the same monster so rapid hits coalesce. The same actor,
@@ -391,7 +427,6 @@ public function WO_FlushDamageEvent()
 public function WO_ApplySyncedDamage(dmgPos : Vector, nameHint : string, amount : float, optional fromGp : r_RemotePlayer)
 {
 	var target : CNewNPC;
-	var action : W3DamageAction;
 
 	if(!thePlayer || amount <= 0)
 	{
@@ -408,6 +443,20 @@ public function WO_ApplySyncedDamage(dmgPos : Vector, nameHint : string, amount 
 
 	WO_Dbg("ApplySyncedDamage: " + FloatToStringPrec(amount, 0) + " -> '" + target.GetDisplayName() + "' hpBefore=" + FloatToStringPrec(target.GetHealthPercents(), 0));
 
+	WO_DealSyncedDamage(target, amount);
+
+	WO_Dbg("ApplySyncedDamage: done, hpAfter=" + FloatToStringPrec(target.GetHealthPercents(), 0));
+
+	// sharedAggro.ws: credit the hit to the sender's ghost (no-op unless aggro mode 1)
+	WO_AggroCreditHit(target, fromGp);
+}
+
+// Take exactly this much health from our copy, without a hit reaction or an echo.
+@addMethod(r_MultiplayerClient)
+public function WO_DealSyncedDamage(target : CNewNPC, amount : float)
+{
+	var action : W3DamageAction;
+
 	woApplyingSyncedDamage = true;
 
 	action = new W3DamageAction in theGame.damageMgr;
@@ -418,11 +467,6 @@ public function WO_ApplySyncedDamage(dmgPos : Vector, nameHint : string, amount 
 	delete action;
 
 	woApplyingSyncedDamage = false;
-
-	WO_Dbg("ApplySyncedDamage: done, hpAfter=" + FloatToStringPrec(target.GetHealthPercents(), 0));
-
-	// sharedAggro.ws: credit the hit to the sender's ghost (no-op unless aggro mode 1)
-	WO_AggroCreditHit(target, fromGp);
 }
 
 @addMethod(r_MultiplayerClient)
@@ -430,6 +474,9 @@ public function WO_HandleRemoteDamage(gp : r_RemotePlayer, dmgSeq : int, dmgHint
 {
 	var dmgPos : Vector;
 	var myLeader : string;
+	var plain : string;
+	var gid : string;
+	var m : WO_Monster;
 
 	if(!gp)
 	{
@@ -477,6 +524,15 @@ public function WO_HandleRemoteDamage(gp : r_RemotePlayer, dmgSeq : int, dmgHint
 	{
 		WO_Dbg("  -> BLOCKED area mismatch (them=" + (int)gp.area + " me=" + (int)WO_AreaNameToType(theGame.GetCommonMapManager().GetCurrentArea()) + ")");
 		return;
+	}
+
+	// Only the monster's owner takes the damage; the others get the result from the
+	// owner's report.
+	if(StrSplitFirst(dmgHint, "#", plain, gid))
+	{
+		m = WO_MonsterByGid(gid);
+		if(!m) return;
+		if(m.ownerName != getUsername()) return;
 	}
 
 	dmgPos.X = dmgX;

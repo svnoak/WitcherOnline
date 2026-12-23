@@ -48,9 +48,8 @@ ghost is visible; default on), `party <name>`,
 `kill`, `dmg <amount>`, `killin <sec>`, `dmgin <sec> <amount>`, `assist on|off [amt]`,
 `spawnmon [hint] [offX] [offY]`, `stopmon`, `log on|off`, `status`, `quit`. Assist mode
 auto-emits damage while the followed player is in combat (default on). `spawnmon`
-reports a fake monster at (followed player + offset, default +5 m on X) in every
-UPDATE4 until `stopmon`. Your game only acts on it when the bot leads the party you are in:
-see "Guest fight checklist".
+makes the bot the owner of a monster at (followed player + offset, default +5 m on X)
+until `stopmon`; your game puppets its nearest copy of that name. See "Shared fight checklist".
 
 The bot's assist mode defaults to **on** every time it starts — turn it off (`assist off`)
 before any position/puppet test or it kills the wolves in seconds.
@@ -69,7 +68,7 @@ the server and the bot headless, then watch all three logs through one filter:
 server\bin\server.exe -dir server < NUL > server.log
 server\bin\testbot.exe 127.0.0.1 40000 AAABot < NUL > bot.log
 tail -F server.log bot.log "F:\…\The Witcher 3\bin\WitcherOnline\WitcherOnline.log" ^
-  | grep --line-buffered -E "Accepted username|dev cmd #|startup|DevCmd|DevSpawn|Puppet:|MonSync tick|new target|BLOCKED|error"
+  | grep --line-buffered -E "Accepted username|dev cmd #|startup|DevCmd|DevSpawn|Puppet:|Mon:|BLOCKED|error"
 ```
 
 The second seat writes commands to `botcmd.txt`, reads what the code did, and asks the
@@ -91,7 +90,7 @@ plumbing works — they fire every few seconds. Everything that bit us doing thi
 The bot can issue **dev commands** to your game (`devCmd.ws`, UPDATE4 fields 27/28).
 Anything written to `botcmd.txt` as `cmd <verb> <args…>` reaches `WO_RunDevCmd` as
 `verb|arg|arg`; `spawn [template] [count] [dist]` is a shortcut for `cmd spawn …`.
-Verbs today: `spawn`, `dbg`, `nudgetest`, `killnearest`, `dmgnearest`, `puppet` (0/1),
+Verbs today: `spawn`, `dbg`, `monlist`, `killnearest`, `dmgnearest`, `puppet` (0/1),
 `puppetmode` (0–4; rung-4 branch), `aggro` (0–3), `aggroprobe`. Adding a mechanism
 = one branch in `WO_RunDevCmd` (parameters via `WO_DevArg*` with defaults); the bot needs
 no change. The channel is gated by `WO_DevCommandsEnabled()` — **set it to false before
@@ -99,79 +98,48 @@ release**. A typical driven session:
 
 ```text
 spawn wolf 2 4        # two hostile wolves 4 m in front of the player
-spawnmon wolf 5 0     # bot (authority) reports a wolf 5 m beside the player → nudges
+spawnmon wolf 5 0     # the bot runs one of them, 5 m beside the player (needs `lead`)
 stopmon
 cmd dmgnearest 80     # damage-sync path on the nearest hostile
 ```
 
-### Rung 3 checklist (monster position nudge)
+### Shared fight checklist (`authority.ws`, `monsterSync.ws`)
 
-Prerequisite: enable **Sync Party Monster Positions (experimental)** in Options → Mods
-(`MPGhosts_MonsterSync`, default off). It stays off in `dx12user.settings` until you flip it.
+**Not yet run.** One PC is enough: the bot plays the partner. Filter the log on `Mon:`, `Puppet:`,
+`Aggro:` and `HitRelay:`. Console `monlist` logs every shared monster with its owner.
 
-1. **Compile**: launch the game; `monsterSync.ws` must compile (new file, new exec commands).
-2. **Solo, no bot**: near an **idle** hostile, console `testnudge 5 0` → log
-   `MonSync 'none' -> 'Wolf' drift=… new target`; over the next second it drifts toward the
-   point 5 m beside you (`MonSync tick: 1 copies drifting …`). Nothing hostile nearby → `no match`.
-3. **Authority**: with the bot in your party, console `monauth` → log says `authority='AAABot'`.
-   This needs the bot as party leader (`lead`, see "Guest fight checklist"); otherwise it says
-   your own name and the receiver skips, by design.
-4. **Bot-driven**: `spawn wolf 2 20` then `spawnmon wolf 5 0`. The log shows
-   `MonSync 'wolf' -> 'Wolf' … new target` / `target refreshed` per bot report. Spawned-hostile
-   wolves enter combat within a second, so expect only a few drift steps, then
-   `… in combat (left alone)`: the fight must feel entirely local. `stopmon` ends it.
-   (History: before the in-combat rule the drift hovered at 1–2.5 m in a visible tug-of-war
-   with the AI — the data point that moved engaged monsters to rung 4.)
-5. **Gates**: toggle off → no `MonSync` lines at all. `party` the bot to someone else →
-   `SKIP not same party`. Expect `SKIP (I am authority …)` if the bot's name sorts after yours.
-6. **Safety**: fist fight / neutral NPCs are never moved (same eligibility rule as kill sync).
+Setup: start `start-guest-test.cmd`; in the game console `wojoin 127.0.0.1`; in the bot window
+`assist off`, `lead`. Your log: `Authority: per-monster ownership 1`. (With `lead` the bot wins a
+claim that both sides make at once, which steps 1 to 3 need.)
 
-### Rung 4 checklist (monster puppeting, branch `rung4-monster-authority`)
+1. **The partner moves a mob on your screen.** Bot: `spawnmon wolf 10 0`, then `spawn wolf 1 8`.
+   Your log: `Mon: bind 'Wolf' to AAABot-…`, `Puppet: mode 0 acquired`. The wolf ignores you and
+   runs to 10 m beside you. Then `monmove -10 0`, `monmove 0 10`: it runs there each time.
+2. **It attacks, but only for show.** `monmove 1.5 0`, `monstate 2`: it bites every ~1.5 s and you
+   lose no health (`swing of 'Wolf' at us ignored`, if the engine registers the bite at all).
+3. **Health follows the owner.** `monhp 0.4` → its health bar drops to 40%. `monstate 3` → it dies.
+4. **You take it over and it hurts you.** Repeat step 1, then bot `give`. Your log: `Mon: TAKE 'Wolf' …
+   gen 2 (offered)`; bot: `Kim took … over`. The wolf turns on you, and its bites take health and
+   can be dodged and parried like any other.
+5. **You hand one over.** Bot: `stopmon`, `take on`, `offset 3 0`. `spawn wolf 1 8`, let it attack
+   you (`Mon: claim`), then walk away from the bot's ghost, or let the bot hit it (`dmg 30`) while
+   the ghost is nearer. Log: `Aggro: re-eval … -> ghost:AAABot`, `Mon: offer … to AAABot`, then
+   `now run by AAABot`. The bot then holds it where it stood; `give` returns it.
+6. **Split fight.** `spawn wolf 4 8` with `take on`: `monlist` shows some owned by you and some by
+   AAABot, and each wolf has exactly one owner.
+7. **The partner vanishes.** While the bot runs a wolf, close the bot: within 2 s
+   `Mon: TAKE … (owner silent)`.
+8. **Splash damage on a partner.** `take off`, `cmd aggro 3` (`cmd aggro 1` afterwards), `spawn wolf 1 8`: it bites the
+   ghost and the bot logs `HIT on my ghost`.
+9. **Area damage.** Hit three wolves of the bot's (`spawnmon` three times, `spawn wolf 3 8`) with one
+   Igni: one `DMG report` per wolf, each with a different `#gid`.
 
-`monsterPuppet.ws` + hooks in `monsterSync.ws`/`devCmd.ws`. Runtime toggle only.
-Verified 2026-10-24 with mode 0 (follow tree in `CAICombatModeActionDecorator`,
-`BTAP_AboveCombat`). Use a **15 m** goal so "puppeted" and "attacking you" are
-unmistakable on screen.
+With two PCs, also check: both start hitting the same pack in the same second; one player walks
+100 m away and starts another fight; one player goes down in the middle of a fight.
 
-1. **Compile**: launch; `monsterPuppet.ws` must compile.
-2. `spawnmon wolf 15 0`, `spawn wolf 2 8`, wait a few seconds, then `cmd puppet 1`
-   (bot) or console `puppet 1` → notification "monster puppeting ON (mode 0)".
-3. Log: `Puppet: mode 0 acquired 'Wolf' forceId=… inCombat=1`, then within ~1 s a goal line
-   with `inCombat=0`, and drift falling to < 2 m within a few seconds. On screen: one wolf
-   breaks off, runs 15 m to your side with a normal run animation and holds that offset as
-   you walk; the other wolf keeps fighting you. Sprinting away can outrun the 25 m match
-   radius → `released` then re-`acquired` when it catches up (expected).
-4. **State mirroring**: `monstate 2` → log `Puppet: attack #N mode 0 … result=<id>` and
-   `follow re-forced after attack` every ~1.5 s; the puppet bites the air in place (verified
-   2026-10-24; no target, nothing is hit). `monstate 0` stops it. A real authority sends state 2
-   while its copy's `IsAttacking()` is true. `monheading 90` should turn the idle puppet to face
-   east — not yet confirmed by eye. `cmd atktest` forces the attack on a non-puppet wolf
-   (expect a valid id); `cmd evtprobe` lists which guessed behaviour events the wolf accepts
-   (currently none).
-5. Hit the puppet: damage sync still mirrors (`ApplySyncedDamage`), kill sync still kills it.
-6. `stopmon` → within 2 s `Puppet: released 'Wolf'` and it resumes attacking you.
-7. `cmd puppet 0` releases everything at once; `cmd puppetmode N` switches recipe (releases all).
-   Known non-working recipes, kept for reference: bare follow tree at `BTAP_Emergency`
-   (accepted, ignored); script-issued `ActionMoveToAsync` (rejected on NPCs).
-
-### Guest fight checklist (solo: the bot is the leader)
-
-Checks the guest half of `authority.ws` without a second PC. **Not yet run.** The open
-question it settles: does a puppet's swing really damage you?
-
-1. Start `start-guest-test.cmd`. In the game console: `wojoin 127.0.0.1`. In the bot window:
-   `assist off`, then `lead`. Your log: `Lobby: joined AAABot's party automatically`, then
-   `Authority: role 0 -> 2`.
-2. Bot: `spawn wolf 1 8`, then `spawnmon wolf 1.5 0`. Your log: `Puppet: mode 0 acquired 'Wolf'`;
-   the wolf comes to 1.5 m beside you and stops fighting on its own.
-3. Bot: `monstate 2`, and `monheading` so that the wolf faces you. It attacks every ~1.5 s.
-   - `Puppet: 'Wolf' HIT US, vitality A -> B`: the model holds.
-   - It swings through you and that line never appears: puppets cannot hurt guests. Then the
-     leader has to relay hits on ghosts again (`hitRelay.ws`; remove the `WO_CoopActive()` exit).
-4. Damage from the bot: `dmg 30` once, as the very first event after joining, must be applied.
-
-Area damage (needs `assist off`, any role): hit three wolves standing together with one Igni or
-bomb. The bot must log one `DMG report` per wolf hit, and one `KILL report` per wolf killed.
+The puppet recipe itself was verified 2026-10-24 (mode 0: follow tree in
+`CAICombatModeActionDecorator`, `BTAP_AboveCombat`). `cmd puppet 0/1`, `puppetmode N`, `atkmode N`,
+`atktest` and `evtprobe` remain for experiments.
 
 ### Shared aggro checklist (branch `rung4-monster-authority`)
 
@@ -214,9 +182,8 @@ Filter the log on `Aggro:`.
 7. `cmd aggro 0` → `unlinked … (aggro off)` per wolf; they return to you and the ghost is
    hidden again.
 
-Not covered yet: relaying a bite on the ghost to the friend's game (needs a wire field),
-gating on authority (today any game with the toggle on links its local wolves), and the
-dismount path in `remotePlayer.ws`, which re-hides the ghost until the next respawn.
+In a lobby, mode 1 is always on and a wolf that turns to a ghost is handed to that player
+("Shared fight checklist"). Not covered yet: the dismount path in `remotePlayer.ws`, which re-hides the ghost until the next respawn.
 
 ### Hit relay and event channel checklist (`hitRelay.ws`, `eventChannel.ws`, UPDATE4 fields 29–33)
 

@@ -25,9 +25,9 @@
 // so everything goes through forced trees. Goal = invisible tagged entity (the
 // mod's fx_ent template) teleported to the reported position each tick.
 //
-// Hits on the puppet still mirror to the authority's copy through damage sync
-// (rung 2), kills through kill sync (rung 1). Not yet: the puppet attacking the
-// local player / playing the authority's attack anims (needs a wire authState field).
+// Which copies are puppets is decided in monsterSync.ws: every monster a partner runs
+// ("the authority" below). Our hits on a puppet go to its owner (killSync.ws); its own
+// swings are shown but do no damage (hitRelay.ws).
 //
 // Runtime toggle: dev cmd `puppet|1` / `puppet|0`, console `puppet 1`.
 
@@ -195,6 +195,16 @@ function WO_PuppetGoalTag(idx : int) : name
 		case 3: return 'WO_PuppetGoal3';
 		case 4: return 'WO_PuppetGoal4';
 		case 5: return 'WO_PuppetGoal5';
+		case 6: return 'WO_PuppetGoal6';
+		case 7: return 'WO_PuppetGoal7';
+		case 8: return 'WO_PuppetGoal8';
+		case 9: return 'WO_PuppetGoal9';
+		case 10: return 'WO_PuppetGoal10';
+		case 11: return 'WO_PuppetGoal11';
+		case 12: return 'WO_PuppetGoal12';
+		case 13: return 'WO_PuppetGoal13';
+		case 14: return 'WO_PuppetGoal14';
+		case 15: return 'WO_PuppetGoal15';
 	}
 	return 'WO_PuppetGoalX';
 }
@@ -302,12 +312,12 @@ public function WO_PuppetAcquire(npc : CNewNPC, goalPos : Vector) : int
 	slot = WO_PuppetSlot(npc);
 	if(slot >= 0) return slot;
 
-	while(woPupTagUsed.Size() < 6)
+	while(woPupTagUsed.Size() < 16)
 	{
 		woPupTagUsed.PushBack(false);
 	}
 	tagIdx = -1;
-	for(i = 0; i < 6; i += 1)
+	for(i = 0; i < 16; i += 1)
 	{
 		if(!woPupTagUsed[i])
 		{
@@ -317,7 +327,7 @@ public function WO_PuppetAcquire(npc : CNewNPC, goalPos : Vector) : int
 	}
 	if(tagIdx < 0)
 	{
-		WO_Dbg("Puppet: no free goal tag for '" + npc.GetDisplayName() + "' (6 puppets max)");
+		WO_Dbg("Puppet: no free goal tag for '" + npc.GetDisplayName() + "' (16 puppets max)");
 		return -1;
 	}
 
@@ -335,8 +345,8 @@ public function WO_PuppetAcquire(npc : CNewNPC, goalPos : Vector) : int
 	}
 	else
 	{
-		WO_Dbg("Puppet: goal marker unavailable -> FALLBACK following 'MPEntity' ghost");
-		goalTag = 'MPEntity';
+		WO_Dbg("Puppet: goal marker unavailable, cannot puppet '" + npc.GetDisplayName() + "'");
+		return -1;
 	}
 
 	forceId = WO_PuppetForceTree(npc, goalTag, goalPos);
@@ -442,11 +452,6 @@ public function WO_PuppetDrive(npc : CNewNPC, reportedPos : Vector, heading : fl
 	if(slot < 0) return;
 
 	WO_PuppetMirrorState(slot, npc, heading, authState);
-
-	if(!woPupGoal[slot])
-	{
-		return;   // fallback mode: following the ghost, nothing to move
-	}
 
 	goalCur = woPupGoal[slot].GetWorldPosition();
 

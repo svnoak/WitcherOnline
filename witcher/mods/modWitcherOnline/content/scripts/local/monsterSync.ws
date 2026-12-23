@@ -1,52 +1,59 @@
-// Witcher Online — monster position nudge (rung 3, prototype).
+// Witcher Online — the table of shared monsters: claim, report, match, hand over.
+// The rules are described in authority.ws.
 //
-// Goal: make the same monsters appear in roughly the same place for a party, so
-// AoE (bombs, Northern Wind, Yrden) can be planned around a shared layout —
-// WITHOUT taking over monster AI (that is rung 4).
+// Identity: the first owner names the monster ("<player>-<launch>-<n>", its gid), and it
+// keeps that name when it changes hands. Each game binds the gid to its own copy once, by
+// name and distance, so two wolves cannot be mixed up afterwards.
 //
-// Approach: one party member is the position *authority* (the party leader, see
-// authority.ws). The authority broadcasts the
-// positions of the monsters it is engaged with on the existing 50 ms UPDATE4
-// packet. Every non-authority matches each report to its nearest local
-// same-type monster and records it as a *target*; the local 50 ms send tick
-// then slides the copy toward its target in small capped steps, independent of
-// how often reports arrive (a headless bot reports at 4 Hz, a real client at
-// 20 Hz — the motion looks the same). Local AI keeps running on both sides;
-// this only tugs copies into alignment.
+// Generation: 1 for a new claim, +1 every time someone takes over. A report with a higher
+// generation always wins, so a handover needs no reply: the owner keeps running the
+// monster until it sees the new owner's report. A lost packet only delays it.
 //
-// Position only (HP stays with damage mirroring); only X/Y are nudged so the
-// copy keeps its own ground height. Engaged (in-combat) copies are never moved —
-// tested 2026-10-23: a teleport-driven position fights the AI-driven animation
-// and reads as lag. So this aligns packs *before* a fight; combat stays local.
-// Gated by MPGhosts_MonsterSync, default off. Party- and area-scoped. Never
-// moves non-monsters or MPEntity ghosts.
-//
-// Wire: UPDATE4 field 29 = count, then 6 fields per monster (hint x y z heading authState). See
-// docs/PROTOCOL.md. Trace: WO_Dbg lines prefixed "MonSync" in WitcherOnline.log.
+// Wire: UPDATE4 field 34 = count, then 10 fields per monster. See docs/PROTOCOL.md.
+// Trace: WO_Dbg lines prefixed "Mon:" in WitcherOnline.log.
+
+class WO_Monster
+{
+	var npc : CNewNPC;         // our copy
+	var gid : string;          // shared identity
+	var gen : int;             // how often it was claimed or handed over
+	var ownerName : string;
+	var since : float;         // when it got this owner, on our clock
+	var stamp : float;         // owner: last tick in combat; others: last report
+	var offer : string;        // owner: partner who should take it over, "" = nobody
+	var deadAt : float;        // when we first saw our copy dead, 0 = alive
+	var nextEval : float;      // owner: next target evaluation
+	var nextFix : float;       // others: next health correction or repeated kill
+	var selfForced : bool;     // owner: forced onto us right after a takeover
+
+	// the owner's latest report
+	var pos : Vector;
+	var heading : float;
+	var act : int;             // 0 idle, 1 moving, 2 attacking, 3 dead
+	var hp : float;            // 0..1
+}
 
 @addField(r_MultiplayerClient)
-var woMonsterClaimed : array<CNewNPC>;   // locals already matched in this report
+var woMons : array<WO_Monster>;
+@addField(r_MultiplayerClient)
+var woMonDone : array<string>;        // gids of monsters that died, so late packets hit nothing
+@addField(r_MultiplayerClient)
+var woMonCounter : int;               // gids we handed out
+@addField(r_MultiplayerClient)
+var woMonNextScan : float;
+@addField(r_MultiplayerClient)
+var woMonNextBind : float;
+@addField(r_MultiplayerClient)
+var woMonLastTick : float;
 
-// Active targets (parallel arrays: WitcherScript struct-in-array writes are awkward).
-@addField(r_MultiplayerClient)
-var woMonTgtNpc : array<CNewNPC>;
-@addField(r_MultiplayerClient)
-var woMonTgtPos : array<Vector>;
-@addField(r_MultiplayerClient)
-var woMonTgtStamp : array<float>;
-@addField(r_MultiplayerClient)
-var woMonTgtHeading : array<float>;   // authority copy's yaw (degrees)
-@addField(r_MultiplayerClient)
-var woMonTgtState : array<int>;       // 0 idle, 1 moving, 2 attacking (authority's view)
+function WO_MonMax() : int         { return 8; }       // reported per player
+function WO_MonClaimRange() : float { return 40.0; }
+function WO_MonKeepRange() : float { return 60.0; }    // an owner further away lets go
+function WO_MonBindRange() : float { return 25.0; }    // a copy this close is "the same one"
+function WO_MonStale() : float     { return 2.0; }     // seconds without a report
+function WO_MonHold() : float      { return 2.0; }     // shortest ownership, against ping-pong
 
-@addField(r_MultiplayerClient)
-var woMonDbgTick : int;                  // rate-limits the per-tick trace
-@addField(r_MultiplayerClient)
-var woMonTraceBudget : int;              // first N receive traces are unconditional
-@addField(r_MultiplayerClient)
-var woMonNudgedTotal : int;              // lifetime nudge steps (status line)
-
-// --- shared eligibility (mirrors killSync's rule) ---
+// A living, hostile, unprotected creature: the only thing we ever share or move.
 @addMethod(r_MultiplayerClient)
 public function WO_IsNudgeableMonster(npc : CNewNPC) : bool
 {
@@ -68,456 +75,516 @@ public function WO_IsNudgeableMonster(npc : CNewNPC) : bool
 	return true;
 }
 
-// The party leader (authority.ws): in a lobby that is the host, since everyone joins
-// the host's party. Every member computes the same name, so exactly one player is the
-// authority. Without a party we are our own leader.
+// --- table ---
+
 @addMethod(r_MultiplayerClient)
-public function WO_MonsterAuthority() : string
+public function WO_MonsterByGid(gid : string) : WO_Monster
 {
-	if(getInParty() && getJoinedParty() != "" && getJoinedParty() != "none")
+	var i : int;
+	for(i = 0; i < woMons.Size(); i += 1)
 	{
-		return getJoinedParty();
+		if(woMons[i].gid == gid) return woMons[i];
 	}
-	return getUsername();
+	return NULL;
 }
 
-// --- sender: append our engaged monsters to the UPDATE4 payload ---
-// Returns a space-prefixed " count hint x y z hint x y z ..." (capped).
 @addMethod(r_MultiplayerClient)
-public function WO_GatherMonsterData() : string
+public function WO_MonsterByNpc(npc : CNewNPC) : WO_Monster
+{
+	var i : int;
+	for(i = 0; i < woMons.Size(); i += 1)
+	{
+		if(woMons[i].npc == npc) return woMons[i];
+	}
+	return NULL;
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_OwnsMonster(npc : CNewNPC) : bool
+{
+	var m : WO_Monster;
+
+	m = WO_MonsterByNpc(npc);
+	if(!m) return false;
+	return m.ownerName == getUsername();
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_MonsterAdd(npc : CNewNPC, gid : string, gen : int, ownerName : string) : WO_Monster
+{
+	var m : WO_Monster;
+
+	m = new WO_Monster in this;
+	m.npc = npc;
+	m.gid = gid;
+	m.gen = gen;
+	m.ownerName = ownerName;
+	m.since = theGame.GetEngineTimeAsSeconds();
+	m.stamp = m.since;
+	m.hp = 1.0;
+	woMons.PushBack(m);
+	return m;
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_MonsterDrop(m : WO_Monster, why : string)
+{
+	WO_Dbg("Mon: drop " + m.gid + " owner=" + m.ownerName + " (" + why + ")");
+	WO_PuppetRelease(m.npc);   // no-op unless puppeted
+	if(m.deadAt > 0)
+	{
+		if(woMonDone.Size() >= 32) woMonDone.Erase(0);
+		woMonDone.PushBack(m.gid);
+	}
+	woMons.Remove(m);
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_MonsterForgetAll()
+{
+	while(woMons.Size() > 0)
+	{
+		WO_MonsterDrop(woMons[0], "lobby changed");
+	}
+	WO_PuppetReleaseAll();
+}
+
+// Name for kill, damage and hit events: "wolf#<gid>" once shared, else "wolf".
+@addMethod(r_MultiplayerClient)
+public function WO_SyncHint(npc : CNewNPC) : string
+{
+	var m : WO_Monster;
+
+	m = WO_MonsterByNpc(npc);
+	if(!m) return WO_KillHintFor(npc);
+	return WO_KillHintFor(npc) + "#" + m.gid;
+}
+
+// --- becoming the owner ---
+
+// Our first fight or hit on a monster nobody owns. NULL when we already run the maximum.
+@addMethod(r_MultiplayerClient)
+public function WO_MonsterClaim(npc : CNewNPC) : WO_Monster
+{
+	var i : int;
+	var mine : int;
+
+	for(i = 0; i < woMons.Size(); i += 1)
+	{
+		if(woMons[i].ownerName == getUsername()) mine += 1;
+	}
+	if(mine >= WO_MonMax()) return NULL;
+
+	woMonCounter += 1;
+	WO_Dbg("Mon: claim '" + npc.GetDisplayName() + "' as " + getUsername() + "-" + WO_EventEpoch() + "-" + woMonCounter);
+	return WO_MonsterAdd(npc, getUsername() + "-" + WO_EventEpoch() + "-" + woMonCounter, 1, getUsername());
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_MonsterTake(m : WO_Monster, why : string)
+{
+	WO_Dbg("Mon: TAKE '" + m.npc.GetDisplayName() + "' " + m.gid + " from " + m.ownerName + " gen " + (m.gen + 1) + " (" + why + ")");
+	WO_MonsterMatchHealth(m);
+	WO_PuppetRelease(m.npc);
+
+	m.ownerName = getUsername();
+	m.gen += 1;
+	m.since = theGame.GetEngineTimeAsSeconds();
+	m.stamp = m.since;
+	m.nextEval = m.since + WO_MonHold();
+	m.offer = "";
+	m.selfForced = true;
+	m.npc.NoticeActor(thePlayer);
+}
+
+// --- tick (every 50 ms, client.ws) ---
+
+@addMethod(r_MultiplayerClient)
+public function WO_TickMonsters()
 {
 	var ents : array<CGameplayEntity>;
 	var npc : CNewNPC;
-	var npcPos : Vector;
-	var authState : int;
-	var list : string;
-	var count : int;
+	var now : float;
 	var i : int;
-	var maxMonsters : int;
 
-	maxMonsters = 6;
+	if(!thePlayer || !WO_CoopActive()) return;
 
-	if(!thePlayer || (!WO_CoopActive() && !theGame.GetInGameConfigWrapper().GetVarValue('MPGhosts_Main', 'MPGhosts_MonsterSync')))
+	now = theGame.GetEngineTimeAsSeconds();
+	if(now < woMonLastTick)
 	{
-		return " 0";
+		// the clock restarted (a load): every stored time is meaningless
+		WO_MonsterForgetAll();
+		woMonNextScan = 0;
+		woMonNextBind = 0;
+	}
+	woMonLastTick = now;
+
+	for(i = woMons.Size() - 1; i >= 0; i -= 1)
+	{
+		if(!woMons[i].npc)
+		{
+			WO_MonsterDrop(woMons[i], "copy gone");
+		}
+		else if(woMons[i].ownerName == getUsername())
+		{
+			WO_TickOwnMonster(woMons[i], now);
+		}
+		else
+		{
+			WO_TickRemoteMonster(woMons[i], now);
+		}
 	}
 
-	FindGameplayEntitiesInSphere(ents, thePlayer.GetWorldPosition(), 40, 40, , FLAG_OnlyAliveActors);
+	if(now < woMonNextScan || WO_IsDowned()) return;
+	woMonNextScan = now + 0.25;
 
-	for(i = 0; i < ents.Size() && count < maxMonsters; i += 1)
+	FindGameplayEntitiesInSphere(ents, thePlayer.GetWorldPosition(), WO_MonClaimRange(), 60, , FLAG_OnlyAliveActors);
+	for(i = 0; i < ents.Size(); i += 1)
 	{
 		npc = (CNewNPC)ents[i];
+		if(WO_IsNudgeableMonster(npc) && npc.IsInCombat() && !WO_MonsterByNpc(npc))
+		{
+			WO_MonsterClaim(npc);
+		}
+	}
+}
 
-		if(!WO_IsNudgeableMonster(npc))
-		{
-			continue;
-		}
+@addMethod(r_MultiplayerClient)
+public function WO_TickOwnMonster(m : WO_Monster, now : float)
+{
+	var tgt : CActor;
+	var offer : string;
 
-		npcPos = npc.GetWorldPosition();
-		list += " " + WO_KillHintFor(npc);
-		list += " " + FloatToStringPrec(npcPos.X, 2);
-		list += " " + FloatToStringPrec(npcPos.Y, 2);
-		list += " " + FloatToStringPrec(npcPos.Z, 2);
-		list += " " + FloatToStringPrec(npc.GetHeading(), 1);
-		authState = 0;
-		if(npc.IsAttacking())
+	if(!m.npc.IsAlive())
+	{
+		// Reported as dead for a while, so the news survives lost packets.
+		if(m.deadAt == 0) m.deadAt = now;
+		if(now - m.deadAt > WO_MonStale()) WO_MonsterDrop(m, "dead");
+		return;
+	}
+	if(!WO_IsNudgeableMonster(m.npc))
+	{
+		WO_MonsterDrop(m, "no longer an enemy");
+		return;
+	}
+	if(m.npc.IsInCombat()) m.stamp = now;
+	if(now - m.stamp > 5.0)
+	{
+		WO_MonsterDrop(m, "fight over");
+		return;
+	}
+	if(VecDistance(m.npc.GetWorldPosition(), thePlayer.GetWorldPosition()) > WO_MonKeepRange())
+	{
+		WO_MonsterDrop(m, "too far away");
+		return;
+	}
+
+	tgt = m.npc.GetTarget();
+
+	// Right after a takeover our copy has only just got its AI back: point it at us until
+	// it has us, then let vanilla targeting go on from there.
+	if(m.selfForced)
+	{
+		if(now - m.since > WO_MonHold())
 		{
-			authState = 2;
+			m.selfForced = false;
+			m.npc.SignalGameplayEvent('UnforceTarget');
 		}
-		else if(npc.IsMoving())
+		else if(tgt != thePlayer)
 		{
-			authState = 1;
+			m.npc.SignalGameplayEventParamObject('ForceTarget', thePlayer);
 		}
-		list += " " + authState;
+	}
+
+	if(now >= m.nextEval && !m.selfForced)
+	{
+		m.nextEval = now + 1.0;
+		WO_AggroReeval(m.npc, NULL, 250.0);   // a partner must be 2.5 m nearer to draw it away
+	}
+
+	offer = "";
+	if(now - m.since >= WO_MonHold() || WO_IsDowned())
+	{
+		offer = WO_MonsterOfferTo(tgt);
+	}
+	if(offer != m.offer)
+	{
+		if(offer != "") WO_Dbg("Mon: offer '" + m.npc.GetDisplayName() + "' " + m.gid + " to " + offer);
+		m.offer = offer;
+	}
+}
+
+// The standing partner whose ghost this is, or "".
+@addMethod(r_MultiplayerClient)
+public function WO_MonsterOfferTo(tgt : CActor) : string
+{
+	var members : array<r_RemotePlayer>;
+	var i : int;
+
+	if(!tgt || !tgt.HasTag('MPEntity')) return "";
+	members = getPartyMembers();
+	for(i = 0; i < members.Size(); i += 1)
+	{
+		if(members[i] && WO_AggroGhostOf(members[i]) == tgt && !woDownedNames.Contains(members[i].username))
+		{
+			return members[i].username;
+		}
+	}
+	return "";
+}
+
+@addMethod(r_MultiplayerClient)
+public function WO_TickRemoteMonster(m : WO_Monster, now : float)
+{
+	if(now - m.stamp > WO_MonStale())
+	{
+		// The owner left, paused, or walked away. If it is on us, it is ours now; the old
+		// owner yields to the higher generation should they come back.
+		if(m.deadAt == 0 && WO_IsNudgeableMonster(m.npc) && !WO_IsDowned()
+			&& VecDistance(m.npc.GetWorldPosition(), thePlayer.GetWorldPosition()) < WO_MonClaimRange())
+		{
+			WO_MonsterTake(m, "owner silent");
+			return;
+		}
+		WO_MonsterDrop(m, "no reports");
+		return;
+	}
+
+	if(!m.npc.IsAlive())
+	{
+		// We killed it, but the owner still reports it alive: our kill got lost.
+		if(m.deadAt == 0)
+		{
+			m.deadAt = now;
+			m.nextFix = now + 1.0;
+			WO_PuppetRelease(m.npc);
+		}
+		else if(m.act != 3 && now >= m.nextFix)
+		{
+			m.nextFix = now + 1.0;
+			WO_Dbg("Mon: " + m.gid + " still alive at " + m.ownerName + ", repeating the kill");
+			WO_RecordMonsterKill(m.npc);
+		}
+		return;
+	}
+
+	if(m.act == 3)
+	{
+		WO_KillSynced(m.npc);
+		return;
+	}
+	if(!WO_IsNudgeableMonster(m.npc))
+	{
+		WO_MonsterDrop(m, "no longer an enemy");
+		return;
+	}
+
+	if(now >= m.nextFix)
+	{
+		m.nextFix = now + 0.2;
+		WO_MonsterMatchHealth(m);
+	}
+	if(woPuppetEnabled) WO_PuppetDrive(m.npc, m.pos, m.heading, m.act);
+}
+
+// Bring our copy down to the owner's health. Never up: our own hits reach the owner a
+// moment later. Never to zero: death is reported separately.
+@addMethod(r_MultiplayerClient)
+public function WO_MonsterMatchHealth(m : WO_Monster)
+{
+	var gap : float;
+	var full : float;
+
+	gap = m.npc.GetHealthPercents() - MaxF(m.hp, 0.01);
+	if(gap < 0.02) return;
+
+	full = m.npc.GetStatMax(BCS_Vitality);
+	if(m.npc.UsesEssence()) full = m.npc.GetStatMax(BCS_Essence);
+	WO_DealSyncedDamage(m.npc, gap * full);
+}
+
+// --- sender: our monsters, " count gid gen offer hint x y z heading act hp ..." ---
+
+@addMethod(r_MultiplayerClient)
+public function WO_GatherMonsterData() : string
+{
+	var m : WO_Monster;
+	var pos : Vector;
+	var list : string;
+	var count : int;
+	var act : int;
+	var i : int;
+
+	if(!thePlayer || !WO_CoopActive()) return " 0";
+
+	for(i = 0; i < woMons.Size() && count < WO_MonMax(); i += 1)
+	{
+		m = woMons[i];
+		if(!m.npc || m.ownerName != getUsername()) continue;
+
+		act = 0;
+		if(!m.npc.IsAlive()) act = 3;
+		else if(m.npc.IsAttacking()) act = 2;
+		else if(m.npc.IsMoving()) act = 1;
+
+		pos = m.npc.GetWorldPosition();
+		list += " " + m.gid + " " + m.gen + " ";
+		if(m.offer != "") list += m.offer;
+		else list += "none";
+		list += " " + WO_KillHintFor(m.npc);
+		list += " " + FloatToStringPrec(pos.X, 2);
+		list += " " + FloatToStringPrec(pos.Y, 2);
+		list += " " + FloatToStringPrec(pos.Z, 2);
+		list += " " + FloatToStringPrec(m.npc.GetHeading(), 1);
+		list += " " + act;
+		list += " " + FloatToStringPrec(m.npc.GetHealthPercents(), 3);
 		count += 1;
 	}
 
 	return " " + count + list;
 }
 
-// --- receiver: turn the authority's report into local targets ---
-// Called from updatePlayerData4 with the sender already resolved (same path
-// as kill/damage sync), while the WO_* field accessors are still valid.
+// --- receiver ---
+// Called from updatePlayerData4 with the sender already resolved, while the WO_* field
+// accessors are still valid.
+
 @addMethod(r_MultiplayerClient)
 public function WO_HandleRemoteMonsters(gp : r_RemotePlayer)
 {
-	var authority : string;
+	var m : WO_Monster;
 	var count : int;
 	var base : int;
 	var k : int;
-	var nameHint : string;
-	var reportedPos : Vector;
-	var trace : bool;
-	var matched : int;
-	var heading : float;
-	var authState : int;
+	var gid : string;
+	var gen : int;
+	var act : int;
+	var pos : Vector;
+	var now : float;
+	var searched : bool;
 
-	if(!gp || !thePlayer || (!WO_CoopActive() && !theGame.GetInGameConfigWrapper().GetVarValue('MPGhosts_Main', 'MPGhosts_MonsterSync')))
-	{
-		return;
-	}
+	if(!gp || !thePlayer || !WO_CoopActive()) return;
+	count = WO_Int(34);
+	if(count <= 0) return;
+	if(!WO_SamePartyAs(gp)) return;
+	if(gp.area != WO_AreaNameToType(theGame.GetCommonMapManager().GetCurrentArea())) return;
 
-	count = WO_Int(34);   // after the event channel, fields 29-33
-	if(count <= 0)
-	{
-		return;
-	}
-
-	// First few reports trace unconditionally, then ~1 in 20.
-	woMonDbgTick += 1;
-	trace = (woMonDbgTick % 20) == 1;
-	if(woMonTraceBudget < 5)
-	{
-		woMonTraceBudget += 1;
-		trace = true;
-	}
-
-	// Only the authority's report drives nudging, and only when that is not us.
-	authority = WO_MonsterAuthority();
-	if(authority == getUsername())
-	{
-		if(trace) WO_Dbg("MonSync: count=" + count + " from " + gp.username + " -> SKIP (I am authority '" + authority + "')");
-		return;
-	}
-	if(gp.username != authority)
-	{
-		if(trace) WO_Dbg("MonSync: count=" + count + " from " + gp.username + " -> SKIP not authority (authority='" + authority + "')");
-		return;
-	}
-
-	if(!WO_SamePartyAs(gp))
-	{
-		if(trace) WO_Dbg("MonSync: count=" + count + " from " + gp.username + " -> SKIP not same party");
-		return;
-	}
-
-	if(gp.area != WO_AreaNameToType(theGame.GetCommonMapManager().GetCurrentArea()))
-	{
-		if(trace) WO_Dbg("MonSync: count=" + count + " from " + gp.username + " -> SKIP area mismatch (them=" + (int)gp.area + " me=" + (int)WO_AreaNameToType(theGame.GetCommonMapManager().GetCurrentArea()) + ")");
-		return;
-	}
-
-	woMonsterClaimed.Clear();
-
+	now = theGame.GetEngineTimeAsSeconds();
 	for(k = 0; k < count; k += 1)
 	{
-		base = 35 + k * 6;
+		base = 35 + k * 10;
+		gid = WO_Str(base);
+		gen = WO_Int(base + 1);
+		pos.X = WO_Float(base + 4);
+		pos.Y = WO_Float(base + 5);
+		pos.Z = WO_Float(base + 6);
+		act = WO_Int(base + 8);
 
-		nameHint = WO_Str(base);
-		reportedPos.X = WO_Float(base + 1);
-		reportedPos.Y = WO_Float(base + 2);
-		reportedPos.Z = WO_Float(base + 3);
-		heading = WO_Float(base + 4);
-		authState = WO_Int(base + 5);
-
-		if(WO_RecordMonsterTarget(nameHint, reportedPos, heading, authState, trace))
+		m = WO_MonsterByGid(gid);
+		if(m)
 		{
-			matched += 1;
+			if(m.ownerName != gp.username)
+			{
+				if(!WO_ClaimBeats(gen, gp.username, m.gen, m.ownerName)) continue;   // old news
+				WO_Dbg("Mon: " + gid + " now run by " + gp.username + " (was " + m.ownerName + ") gen " + gen);
+				m.ownerName = gp.username;
+				m.since = now;
+				m.offer = "";
+				m.selfForced = false;
+			}
+		}
+		else
+		{
+			// Searching for a copy is the expensive part: at most five times a second.
+			if(act == 3 || now < woMonNextBind) continue;
+			searched = true;
+			m = WO_MonsterBind(gid, gen, gp.username, WO_Str(base + 3), pos);
+			if(!m) continue;
+		}
+
+		m.gen = gen;
+		m.stamp = now;
+		m.pos = pos;
+		m.heading = WO_Float(base + 7);
+		m.act = act;
+		m.hp = WO_Float(base + 9);
+
+		if(WO_Str(base + 2) == getUsername() && m.npc && !WO_IsDowned() && WO_IsNudgeableMonster(m.npc))
+		{
+			WO_MonsterTake(m, "offered");
 		}
 	}
-
-	if(trace) WO_Dbg("MonSync: count=" + count + " from " + gp.username + " -> " + matched + " matched, " + woMonTgtNpc.Size() + " active targets, " + woMonNudgedTotal + " steps total");
+	if(searched) woMonNextBind = now + 0.2;
 }
 
-// Arrays on another object cannot be modified from outside the class, so
-// callers (exec commands, devCmd) reset the per-report claim list through this.
+// Find our copy of a newly reported monster: the nearest one of that name which
+// nobody else, ourselves included, runs with a better claim.
 @addMethod(r_MultiplayerClient)
-public function WO_ResetNudgeClaims()
-{
-	woMonsterClaimed.Clear();
-}
-
-// Match one reported monster to the nearest unclaimed local hostile and
-// store/refresh its target. Returns true if a local copy was matched.
-@addMethod(r_MultiplayerClient)
-public function WO_RecordMonsterTarget(nameHint : string, reportedPos : Vector, heading : float, authState : int, trace : bool) : bool
+public function WO_MonsterBind(gid : string, gen : int, sender : string, nameHint : string, pos : Vector) : WO_Monster
 {
 	var ents : array<CGameplayEntity>;
 	var npc : CNewNPC;
 	var best : CNewNPC;
+	var other : WO_Monster;
 	var bestDist : float;
 	var d : float;
 	var i : int;
-	var j : int;
-	var claimedAlready : bool;
-	var candidates : int;
-	var slot : int;
-	var now : float;
 
-	var matchRadius : float;
-	matchRadius = 25;   // a local monster this far from the report is "the same one"
+	if(woMonDone.Contains(gid)) return NULL;
+	if(VecDistance(thePlayer.GetWorldPosition(), pos) > 150) return NULL;   // not loaded here
 
-	bestDist = 1000000;
-
-	// Sticky matching: a copy already bound to a report keeps it as long as it is
-	// still plausible, so two reports cannot swap wolves between ticks.
-	for(i = 0; i < woMonTgtNpc.Size(); i += 1)
-	{
-		npc = woMonTgtNpc[i];
-		if(!WO_IsNudgeableMonster(npc))
-		{
-			continue;
-		}
-		if(nameHint != "" && nameHint != "none" && WO_KillHintFor(npc) != nameHint)
-		{
-			continue;
-		}
-		claimedAlready = false;
-		for(j = 0; j < woMonsterClaimed.Size(); j += 1)
-		{
-			if(woMonsterClaimed[j] == npc)
-			{
-				claimedAlready = true;
-				break;
-			}
-		}
-		if(claimedAlready)
-		{
-			continue;
-		}
-		d = VecDistance(npc.GetWorldPosition(), reportedPos);
-		if(d < matchRadius && d < bestDist)
-		{
-			bestDist = d;
-			best = npc;
-		}
-	}
-
-	if(!best)
-	{
-		FindGameplayEntitiesInSphere(ents, reportedPos, matchRadius, 40, , FLAG_OnlyAliveActors);
-	}
-
+	FindGameplayEntitiesInSphere(ents, pos, WO_MonBindRange(), 60, , FLAG_OnlyAliveActors);
 	for(i = 0; i < ents.Size(); i += 1)
 	{
 		npc = (CNewNPC)ents[i];
+		if(!WO_IsNudgeableMonster(npc)) continue;
+		if(nameHint != "none" && WO_KillHintFor(npc) != nameHint) continue;
 
-		if(!WO_IsNudgeableMonster(npc))
+		other = WO_MonsterByNpc(npc);
+		if(other)
 		{
-			continue;
+			if(other.ownerName == sender) continue;   // another monster of the same report
+			if(!WO_ClaimBeats(gen, sender, other.gen, other.ownerName)) continue;
 		}
 
-		candidates += 1;
-
-		if(nameHint != "" && nameHint != "none" && WO_KillHintFor(npc) != nameHint)
+		d = VecDistance(npc.GetWorldPosition(), pos);
+		if(!best || d < bestDist)
 		{
-			continue;
-		}
-
-		claimedAlready = false;
-		for(j = 0; j < woMonsterClaimed.Size(); j += 1)
-		{
-			if(woMonsterClaimed[j] == npc)
-			{
-				claimedAlready = true;
-				break;
-			}
-		}
-		if(claimedAlready)
-		{
-			continue;
-		}
-
-		d = VecDistance(npc.GetWorldPosition(), reportedPos);
-		if(d < bestDist)
-		{
-			bestDist = d;
 			best = npc;
+			bestDist = d;
 		}
 	}
+	if(!best) return NULL;
 
-	if(!best)
-	{
-		if(trace) WO_Dbg("  MonSync '" + nameHint + "' @(" + FloatToStringPrec(reportedPos.X,0) + "," + FloatToStringPrec(reportedPos.Y,0) + "," + FloatToStringPrec(reportedPos.Z,0) + "): no match (" + candidates + " hostile in " + FloatToStringPrec(matchRadius,0) + "m, " + ents.Size() + " entities)");
-		return false;
-	}
+	other = WO_MonsterByNpc(best);
+	if(other) WO_MonsterDrop(other, sender + " has the better claim");
 
-	woMonsterClaimed.PushBack(best);
-	now = theGame.GetEngineTimeAsSeconds();
-
-	slot = -1;
-	for(i = 0; i < woMonTgtNpc.Size(); i += 1)
-	{
-		if(woMonTgtNpc[i] == best)
-		{
-			slot = i;
-			break;
-		}
-	}
-
-	if(slot < 0)
-	{
-		woMonTgtNpc.PushBack(best);
-		woMonTgtPos.PushBack(reportedPos);
-		woMonTgtStamp.PushBack(now);
-		woMonTgtHeading.PushBack(heading);
-		woMonTgtState.PushBack(authState);
-	}
-	else
-	{
-		woMonTgtPos[slot] = reportedPos;
-		woMonTgtStamp[slot] = now;
-		woMonTgtHeading[slot] = heading;
-		woMonTgtState[slot] = authState;
-	}
-
-	if(trace)
-	{
-		if(slot < 0)
-		{
-			WO_Dbg("  MonSync '" + nameHint + "' -> '" + best.GetDisplayName() + "' drift=" + FloatToStringPrec(bestDist,1) + " new target");
-		}
-		else
-		{
-			WO_Dbg("  MonSync '" + nameHint + "' -> '" + best.GetDisplayName() + "' drift=" + FloatToStringPrec(bestDist,1) + " target refreshed");
-		}
-	}
-	return true;
+	WO_Dbg("Mon: bind '" + best.GetDisplayName() + "' to " + gid + " of " + sender + " drift=" + FloatToStringPrec(bestDist, 1));
+	return WO_MonsterAdd(best, gid, gen, sender);
 }
 
-// --- local tick: slide each targeted copy toward its target (called every 50 ms from wo_get4) ---
+// Console: list the shared monsters in WitcherOnline.log.
 @addMethod(r_MultiplayerClient)
-public function WO_TickMonsterNudge()
+public function WO_MonsterDump()
 {
+	var m : WO_Monster;
+	var line : string;
 	var i : int;
-	var npc : CNewNPC;
-	var cur : Vector;
-	var tgt : Vector;
-	var step : Vector;
-	var drift : float;
-	var stepLen : float;
-	var now : float;
-	var moved : int;
 
-	var deadzone : float;
-	var maxDrift : float;
-	var lerp : float;
-	var maxStep : float;
-	var maxAge : float;
-	var inCombat : int;
-
-	deadzone = 0.75;    // below this drift, leave it alone (avoids jitter)
-	maxDrift = 30;      // above this, it is a different encounter; don't yank across the map
-	lerp = 0.15;        // fraction of the gap to close per 50 ms tick
-	maxStep = 0.25;     // metres per tick cap (5 m/s): an idle wolf drifts, never slides
-	maxAge = 2.0;       // seconds without a fresh report before a target is dropped
-
-	if(woMonTgtNpc.Size() == 0)
+	WO_Dbg("Mon: " + woMons.Size() + " shared, coop=" + WO_B(WO_CoopActive()));
+	for(i = 0; i < woMons.Size(); i += 1)
 	{
-		return;
-	}
-
-	now = theGame.GetEngineTimeAsSeconds();
-
-	for(i = woMonTgtNpc.Size() - 1; i >= 0; i -= 1)
-	{
-		npc = woMonTgtNpc[i];
-
-		if(!WO_IsNudgeableMonster(npc) || (now - woMonTgtStamp[i]) > maxAge)
+		m = woMons[i];
+		line = "Mon:   " + m.gid + " owner=" + m.ownerName + " gen=" + m.gen + " offer='" + m.offer + "'";
+		if(m.npc)
 		{
-			WO_PuppetRelease(npc);   // rung-4 hook (monsterPuppet.ws): no-op unless puppeted
-			woMonTgtNpc.EraseFast(i);
-			woMonTgtPos.EraseFast(i);
-			woMonTgtStamp.EraseFast(i);
-			woMonTgtHeading.EraseFast(i);
-			woMonTgtState.EraseFast(i);
-			continue;
+			line += " '" + m.npc.GetDisplayName() + "' hp=" + FloatToStringPrec(m.npc.GetHealthPercents(), 2)
+				+ " puppet=" + WO_B(WO_IsPuppet(m.npc)) + " target=" + WO_AggroLabel(m.npc.GetTarget());
 		}
-
-		// rung-4 hook (monsterPuppet.ws): when puppeting is on, matched copies are
-		// driven by movement actions instead of drifted — engaged or not.
-		if(woPuppetEnabled)
-		{
-			WO_PuppetDrive(npc, woMonTgtPos[i], woMonTgtHeading[i], woMonTgtState[i]);
-			continue;
-		}
-
-		// Engaged monsters are never nudged: their AI drives the animation and
-		// a position override makes run-forward/slide-sideways conflicts (verified
-		// 2026-10-23). Alignment is for packs before anyone engages; combat is
-		// local until rung 4 gives engaged monsters a single authority.
-		if(npc.IsInCombat())
-		{
-			inCombat += 1;
-			continue;
-		}
-
-		cur = npc.GetWorldPosition();
-		tgt = woMonTgtPos[i];
-		tgt.Z = cur.Z;   // keep the copy on its own ground
-
-		drift = VecDistance(cur, tgt);
-		if(drift <= deadzone || drift >= maxDrift)
-		{
-			continue;
-		}
-
-		step = (tgt - cur) * lerp;
-		stepLen = VecLength(step);
-		if(stepLen > maxStep)
-		{
-			step = step * (maxStep / stepLen);
-		}
-
-		npc.Teleport(cur + step);
-		woMonNudgedTotal += 1;
-		moved += 1;
-	}
-
-	// ~once a second while anything is moving
-	if(moved > 0 && (woMonNudgedTotal % 20) == 0)
-	{
-		WO_Dbg("MonSync tick: " + moved + " copies drifting, " + inCombat + " in combat (left alone), " + woMonTgtNpc.Size() + " targets, " + woMonNudgedTotal + " steps total");
+		WO_Dbg(line);
 	}
 }
 
-// Solo smoke test (no bot needed): pretend the authority reported a monster at
-// (player + offX, offY). The nearest hostile is targeted and slides there over
-// the next second via the normal tick. Prints to WitcherOnline.log ("MonSync").
-exec function testnudge(optional offX : float, optional offY : float)
+exec function monlist()
 {
-	var client : r_MultiplayerClient;
-	var target : Vector;
-	var ok : bool;
-
-	client = theGame.r_getMultiplayerClient();
-	if(!client || !thePlayer)
-	{
-		return;
-	}
-
-	target = thePlayer.GetWorldPosition();
-	target.X += offX;
-	target.Y += offY;
-
-	client.WO_ResetNudgeClaims();
-	ok = client.WO_RecordMonsterTarget("none", target, 0, 0, true);
-
-	if(ok)
-	{
-		theGame.GetGuiManager().ShowNotification("testnudge: target set (see WitcherOnline.log)");
-	}
-	else
-	{
-		theGame.GetGuiManager().ShowNotification("testnudge: no match (see WitcherOnline.log)");
-	}
-}
-
-// Prints who the position authority currently is (and whether it is you).
-exec function monauth()
-{
-	var client : r_MultiplayerClient;
-	var members : array<r_RemotePlayer>;
-	var a : string;
-
-	client = theGame.r_getMultiplayerClient();
-	if(!client)
-	{
-		return;
-	}
-
-	a = client.WO_MonsterAuthority();
-	members = client.getPartyMembers();
-	WO_Dbg("MonSync: authority='" + a + "' me='" + client.getUsername() + "' partyMembers=" + members.Size());
-	theGame.GetGuiManager().ShowNotification("monster authority: " + a);
+	theGame.r_getMultiplayerClient().WO_MonsterDump();
 }

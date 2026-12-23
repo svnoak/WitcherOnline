@@ -11,7 +11,7 @@
 // defaults, so new mechanisms are one branch + one line in the bot's help.
 //   spawn|<template=wolf>|<count=1>|<distance=4>  spawn hostile NPCs in front of the player
 //   dbg|<text>                                    echo to WitcherOnline.log (channel ping)
-//   nudgetest|<offX>|<offY>                       one monsterSync nudge step toward player+offset
+//   monlist                                       log every shared monster (monsterSync.ws)
 //   killnearest|<hint>                            kill-sync receive path at the player
 //   dmgnearest|<amount=50>|<hint>                 damage-sync receive path at the player
 //   aggro|<0-3>                                   shared aggro on party ghosts (sharedAggro.ws)
@@ -129,7 +129,6 @@ public function WO_RunDevCmd(cmd : string)
 {
 	var verb : string;
 	var args : array<string>;
-	var target : Vector;
 
 	WO_DevSplit(cmd, verb, args);
 
@@ -144,15 +143,10 @@ public function WO_RunDevCmd(cmd : string)
 		// spawn|<template>|<count=1>|<distance=4>|[immortal]
 		WO_DevSpawn(WO_DevArgStr(args, 0, "wolf"), WO_DevArgInt(args, 1, 1), WO_DevArgFloat(args, 2, 4.0), WO_DevArgStr(args, 3, "") == "immortal");
 	}
-	else if(verb == "nudgetest")
+	else if(verb == "monlist")
 	{
-		// nudgetest|<offX=0>|<offY=0>
-		if(!thePlayer) return;
-		target = thePlayer.GetWorldPosition();
-		target.X += WO_DevArgFloat(args, 0, 0);
-		target.Y += WO_DevArgFloat(args, 1, 0);
-		WO_ResetNudgeClaims();
-		WO_RecordMonsterTarget("none", target, 0, 0, true);
+		// monlist — log every shared monster: owner, generation, health, target (monsterSync.ws)
+		WO_MonsterDump();
 	}
 	else if(verb == "puppet")
 	{

@@ -90,9 +90,8 @@ public function WO_OnGhostHit(act : W3DamageAction)
 	victim = (CActor)act.victim;
 	attacker = (CNewNPC)act.attacker;
 	if(!victim || !attacker) return;
-	// In a lobby the player being hit decides, on their own screen (authority.ws): the
-	// hit on their ghost here is not sent. The relay stays for the dev toggles.
-	if(WO_CoopActive()) return;
+	// Only the game that runs the monster decides whom its swing caught (authority.ws).
+	if(WO_CoopActive() && !WO_OwnsMonster(attacker)) return;
 	// Every exit below is traced: hits on a ghost are rare, and a silent drop cost a
 	// relaunch (DealsAnyDamage() reads processedDmg, which is still 0 at this point).
 	if(!WO_IsNudgeableMonster(attacker))
@@ -131,7 +130,7 @@ public function WO_OnGhostHit(act : W3DamageAction)
 	if(types == "none") return;
 
 	apos = attacker.GetWorldPosition();
-	payload = toName + "|" + types + "|" + WO_KillHintFor(attacker) + "|" + apos.X + "|" + apos.Y + "|" + apos.Z;
+	payload = toName + "|" + types + "|" + WO_SyncHint(attacker) + "|" + apos.X + "|" + apos.Y + "|" + apos.Z;
 	seq = WO_EventQueue("hit", payload);
 
 	WO_Dbg("HitRelay: '" + attacker.GetDisplayName() + "' hit ghost of '" + toName + "' types=" + types + " -> event #" + seq);
@@ -143,10 +142,7 @@ function ProcessAction(act : W3DamageAction)
 	var client : r_MultiplayerClient;
 	var victimActor : CActor;
 	var attackerNpc : CNewNPC;
-	var byPuppet : bool;
-	var hpBefore : float;
 
-	byPuppet = false;
 	if(act && act.attacker)
 	{
 		victimActor = (CActor)act.victim;
@@ -159,18 +155,17 @@ function ProcessAction(act : W3DamageAction)
 		{
 			client = theGame.r_getMultiplayerClient();
 			attackerNpc = (CNewNPC)act.attacker;
-			if(client && attackerNpc) byPuppet = client.WO_IsPuppet(attackerNpc);
-			if(byPuppet) hpBefore = thePlayer.GetStat(BCS_Vitality);
+			if(client && attackerNpc && !act.IsDoTDamage() && client.WO_IsPuppet(attackerNpc))
+			{
+				// A puppet only shows what the owner's copy does. If that one caught us, the
+				// owner relays the hit; counting this swing too would hurt us twice.
+				WO_Dbg("Puppet: swing of '" + attackerNpc.GetDisplayName() + "' at us ignored (the owner decides)");
+				return;
+			}
 		}
 	}
 
 	wrappedMethod(act);
-
-	// authority.ws relies on a puppet's swing hurting us; this line is the proof.
-	if(byPuppet)
-	{
-		WO_Dbg("Puppet: '" + attackerNpc.GetDisplayName() + "' HIT US, vitality " + FloatToStringPrec(hpBefore, 0) + " -> " + FloatToStringPrec(thePlayer.GetStat(BCS_Vitality), 0));
-	}
 }
 
 // --- receiver ---
@@ -213,7 +208,7 @@ public function WO_ApplyRelayedHit(fromName : string, seq : int, types : string,
 	var hpBefore : float;
 	var added : int;
 
-	if(!thePlayer || !thePlayer.IsAlive()) return;
+	if(!thePlayer || !thePlayer.IsAlive() || WO_IsDowned()) return;
 
 	// Defence is local, with a grace window: the hit reaches us up to ~150 ms (plus
 	// network) after it landed on our ghost, so a roll that just ended still counts.

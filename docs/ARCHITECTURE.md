@@ -31,16 +31,16 @@ recompiled by the game at launch when mod files change. Fork files under `local/
 | --- | --- |
 | `client.ws` | upstream core + UPDATE4 gather/apply hooks for everything below |
 | `killSync.ws` | rungs 1–2.5: kill + damage mirroring, shared matcher `WO_FindSyncTarget`, `WO_Dbg` |
-| `monsterSync.ws` | rung 3: authority election, monster position report, target recording, idle drift tick |
-| `devCmd.ws` | test tooling: bot→game command channel (`spawn`, `dbg`, `nudgetest`, …) |
-| `monsterPuppet.ws` | rung 4 (branch `rung4-monster-authority`): forced follow-tree puppeting of matched copies |
+| `monsterSync.ws` | table of shared monsters: claim, report, bind to our copy, hand over, take over |
+| `devCmd.ws` | test tooling: bot→game command channel (`spawn`, `dbg`, `monlist`, …) |
+| `monsterPuppet.ws` | moves and animates our copy of a monster someone else runs |
 | `playerType.ws` | Geralt or Ciri: the two bodies a player can have |
 | `areaCompat.ws` | Remastered area-name ↔ enum helpers |
 | `lobby.ws` | lobbies: `WO_Lobby` native, main-menu "Lobby" list, Escape-menu "Open lobby", console commands |
 | `liveMenus.ws` | menus do not pause the world while others are online |
 | `travelToPlayer.ws` | travel to a player from their map pin: ground landing, refused while they are in combat; map pins for players in other regions (click: "travel there first") |
 | `downed.ws` | lethal hit in a lobby with others knocks you down: revive (stand 2 m / 3 s, 30% HP), 30 s bleed-out, 15 s respawn at a partner (50% HP), vanilla death only when nobody else is in the lobby |
-| `authority.ws` | in a lobby with others the party leader (host) runs the enemies: leader reports positions + re-targets ghosts + relays hits; guests puppet matched copies and their own swings deal no damage |
+| `authority.ws` | the ownership rules (each monster is run by the player it is fighting), on/off with the lobby |
 
 **Native imports** — the bridge
 `WitcherNativeBridge.asi` (upstream, rebuilt for Remastered) hooks the script VM
@@ -70,7 +70,7 @@ on the tick; receivers drop the duplicate.
 **Test bot** (`server/testbot`, Go, dev-only)
 A headless fake player: follows a real player's broadcasts, joins their party,
 emits kill/damage/assist events, reports a fake monster position (`spawnmon`) so it
-can act as the rung-3/4 authority, and sends **dev commands** that the game
+can own monsters like a real partner, and sends **dev commands** that the game
 executes (`spawn wolf 2 8`, `cmd puppet 1`, …). Driven by lines written to
 `server/tools/botcmd.txt`. The integration harness for solo testing. See
 [TESTING.md](TESTING.md).
@@ -83,31 +83,30 @@ executes (`spawn wolf 2 8`, `cmd puppet 1`, …). Driven by lines written to
 4. Peer's receiver queues it; `WO_Poll` → `WO_ApplyUpdate4` → `updatePlayerData4` → `WO_HandleRemoteDamage`.
 5. Gates (seq / toggle / party / area) → `WO_FindSyncTarget` (proximity) → `W3DamageAction` applied.
 
-## Data flow for monster positions (rung 3) and puppets (rung 4)
+## Shared fights: one owner per monster
+
+Every monster has one owner, normally the player it is fighting. The rules are in the header of
+`authority.ws`; the table and the handover are in `monsterSync.ws`.
 
 ```
- authority's game (party leader)                      non-authority's game
- ───────────────────────────────────────────            ─────────────────────────────────────────
- every 50 ms (wo_get4):                                  on each UPDATE4 from the authority:
-   WO_GatherMonsterData: up to 6 hostiles  ──UPDATE4──►   WO_HandleRemoteMonsters(gp)
-   within 40 m → " count hint x y z …"      fields 29+     gates: authority / party / area / toggle
-                                                            WO_RecordMonsterTarget: sticky match →
-                                                            target {npc, pos, stamp}
-                                                         every 50 ms (wo_get4):
-                                                           WO_TickMonsterNudge:
-                                                             expired (2 s) → drop (+ puppet release)
-                                                             puppeting ON  → WO_PuppetDrive: teleport
-                                                                             the tagged goal entity;
-                                                                             forced follow tree moves the NPC
-                                                             in combat     → leave alone
-                                                             else          → drift 15 %/tick, ≤ 0.25 m, X/Y only
+ owner's game                                          every other game
+ ─────────────────────────────────────────             ──────────────────────────────────────────
+ real AI, targets the owner: vanilla damage,           puppet: follows an invisible goal entity,
+ dodge, parry                                          plays the reported attacks, swings do nothing
+ every 50 ms: gid gen offer pos act hp    ──UPDATE4──► WO_HandleRemoteMonsters: bind once, then follow
+ takes the damage, lowers the health      ◄──dmg #gid─ our hit on the puppet (killSync.ws)
+ monster dies                             ◄─kill #gid─ our killing blow
+ swing also catches a partner's ghost     ──hit event► damage to that player (hitRelay.ws)
+ it turns to a partner: offer=<name>      ──UPDATE4──► that game takes it: gen+1, real AI back on
+ sees gen+1: now a puppet here            ◄──UPDATE4── reports it from now on
 ```
 
-Authority is decided per packet from party membership, so it changes without any
-negotiation when someone joins or leaves. Puppeting (`monsterPuppet.ws`) suppresses the
-copy's own AI with `CAIFollowAction` inside `CAICombatModeActionDecorator` forced at
-`BTAP_AboveCombat`; the copy follows an invisible `fx_ent` entity tagged
-`WO_PuppetGoalN`. Damage/kill sync keep working on puppets, so HP stays shared.
+Who a monster turns to is decided by `sharedAggro.ws` (distance, last hit, current target).
+A claim, takeover or conflict is settled by the generation number, so there is no handshake
+to lose. Owner silent for 2 s (paused, left, walked off): the next player takes over.
+
+Limit: a monster can only be shared if both worlds have spawned it. Where a partner's world has
+no copy, that partner does not see it.
 
 ## Data flow for a dev command (test tooling)
 
@@ -119,13 +118,13 @@ copy's own AI with `CAIFollowAction` inside `CAICombatModeActionDecorator` force
 
 Every feature traces through `WO_Dbg(text)` → `WO_Send("dbg …")` → the client ASI
 appends it to `bin/WitcherOnline/WitcherOnline.log` (truncated at each game start).
-Prefixes: `MonSync`, `Puppet:`, `DevCmd`, `DevSpawn`, `HandleRemote*`, `ApplySynced*`.
+Prefixes: `Mon:`, `Puppet:`, `DevCmd`, `DevSpawn`, `HandleRemote*`, `ApplySynced*`.
 The intended loop during development is **one person plays, a second party (person or
 assistant) tails the logs and drives the bot**:
 
 ```
 tail -F server.log bot.log "…/bin/WitcherOnline/WitcherOnline.log" \
-  | grep --line-buffered -E "Accepted username|dev cmd #|startup|DevCmd|DevSpawn|Puppet:|MonSync tick|new target|BLOCKED|error"
+  | grep --line-buffered -E "Accepted username|dev cmd #|startup|DevCmd|DevSpawn|Puppet:|Mon:|BLOCKED|error"
 ```
 
 The player reports what the screen shows; the log says what the code did. When they

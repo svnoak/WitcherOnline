@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +14,19 @@ type vec struct{ x, y, z float64 }
 type event struct {
 	seq           int
 	kind, payload string
+}
+
+// monster is a shared monster the bot runs (monsterSync.ws).
+type monster struct {
+	gid   string
+	gen   int
+	offer string // who should take it over
+	hint  string
+	off   vec // relative to the followed player
+	head  float64
+	act   int // 0 idle, 1 moving, 2 attacking, 3 dead
+	hp    float64
+	gone  time.Time // when it died; reported as dead for 2 s
 }
 
 type bot struct {
@@ -51,11 +65,10 @@ type bot struct {
 	devCmd   string
 	devQueue []string // one per UPDATE4, so quick commands do not overwrite each other
 
-	monster    bool // report a fake monster
-	monHint    string
-	monOffset  vec
-	monHeading float64
-	monState   int // 0 idle, 1 moving, 2 attacking
+	mons       []*monster
+	monCounter int
+	taking     bool              // accept monsters the player offers
+	theirs     map[string]string // last seen "gen offer" of each monster they run
 	jitter     bool
 
 	// Reliable event channel (eventChannel.ws).
@@ -81,8 +94,8 @@ func newBot(name string, send func(string)) *bot {
 		killFields: "0\tnone\t0\t0\t0", dmgFields: "0\tnone\t0\t0\t0\t0",
 		seenKill: -1, seenDmg: -1,
 		devSeq: now % 100_000_000, devCmd: "none",
-		monHint: "none", monOffset: vec{x: 5},
-		epoch: 1 + now%999_999, peerEpoch: -1,
+		theirs: map[string]string{},
+		epoch:  1 + now%999_999, peerEpoch: -1,
 	}
 }
 
@@ -144,6 +157,9 @@ func (b *bot) packet(msg string, now time.Time) {
 		if len(parts) >= 37 {
 			b.readEvents(user, parts[3:], now)
 		}
+		if len(parts) >= 38 {
+			b.readMonsters(user, parts[3:], now)
+		}
 	}
 }
 
@@ -151,15 +167,69 @@ func (b *bot) readCombat(user string, f []string) {
 	if seq := integer(f[16]); seq != b.seenKill {
 		if b.seenKill >= 0 && seq > 0 {
 			logf("KILL report #%d from %s: %s at (%s,%s)", seq, user, f[17], f[18], f[19])
+			if m := b.monsterByHint(f[17]); m != nil {
+				m.act, m.hp, m.gone = 3, 0, time.Now()
+			}
 		}
 		b.seenKill = seq
 	}
 	if seq := integer(f[21]); seq != b.seenDmg {
 		if b.seenDmg >= 0 && seq > 0 {
 			logf("DMG report #%d from %s: %s amount=%s", seq, user, f[22], f[26])
+			if m := b.monsterByHint(f[22]); m != nil && m.act != 3 {
+				m.hp = max(m.hp-0.1, 0.05) // the bot does not know its real health
+			}
 		}
 		b.seenDmg = seq
 	}
+}
+
+func (b *bot) monsterByHint(hint string) *monster {
+	_, gid, _ := strings.Cut(hint, "#")
+	for _, m := range b.mons {
+		if m.gid == gid {
+			return m
+		}
+	}
+	return nil
+}
+
+// readMonsters logs who runs what, takes over offered monsters ("take on"), and lets go
+// of ours when the player reports a higher generation.
+func (b *bot) readMonsters(user string, f []string, now time.Time) {
+	count := integer(f[34])
+	seen := map[string]string{}
+	for k := 0; k < count && len(f) >= 45+10*k; k++ {
+		e := f[35+10*k : 45+10*k]
+		gid, gen, offer := e[0], integer(e[1]), e[2]
+		seen[gid] = e[1] + " " + offer
+		if old, ok := b.theirs[gid]; !ok {
+			logf("%s runs %s '%s' gen %d hp %s", user, gid, e[3], gen, e[9])
+		} else if old != seen[gid] {
+			logf("%s: %s gen %d offered to %s", user, gid, gen, offer)
+		}
+
+		if m := b.monsterByHint("#" + gid); m != nil {
+			if gen > m.gen {
+				logf("%s took %s over (gen %d -> %d)", user, gid, m.gen, gen)
+				b.mons = slices.DeleteFunc(b.mons, func(o *monster) bool { return o == m })
+			}
+			continue
+		}
+		if b.taking && offer == b.name && e[8] != "3" {
+			logf("taking %s over (gen %d)", gid, gen+1)
+			b.mons = append(b.mons, &monster{
+				gid: gid, gen: gen + 1, hint: e[3], act: 1, hp: float(e[9]), head: float(e[7]),
+				off: vec{float(e[4]) - b.pos.x, float(e[5]) - b.pos.y, 0},
+			})
+		}
+	}
+	for gid := range b.theirs {
+		if _, ok := seen[gid]; !ok {
+			logf("%s no longer runs %s", user, gid)
+		}
+	}
+	b.theirs = seen
 }
 
 func (b *bot) readEvents(user string, f []string, now time.Time) {
@@ -282,15 +352,19 @@ func (b *bot) update4(now time.Time) string {
 		b.devCmd, b.devQueue = b.devQueue[0], b.devQueue[1:]
 		logf("dev cmd #%d sent: %s", b.devSeq, b.devCmd)
 	}
-	monsters := "0"
-	if b.monster {
-		// The game drops an UPDATE4 equal to the previous one, so a fixed report would go
-		// silent: move it 1 cm back and forth.
-		wobble := 0.01
-		if b.jitter = !b.jitter; b.jitter {
-			wobble = -wobble
-		}
-		monsters = join(1, b.monHint, b.pos.x+b.monOffset.x+wobble, b.pos.y+b.monOffset.y, b.pos.z, b.monHeading, b.monState)
+	b.mons = slices.DeleteFunc(b.mons, func(m *monster) bool {
+		return m.act == 3 && now.Sub(m.gone) > 2*time.Second
+	})
+	// The game drops an UPDATE4 equal to the previous one, so a fixed report would go
+	// silent: move it 1 cm back and forth.
+	wobble := 0.01
+	if b.jitter = !b.jitter; b.jitter {
+		wobble = -wobble
+	}
+	monsters := strconv.Itoa(len(b.mons))
+	for _, m := range b.mons {
+		monsters = join(monsters, m.gid, m.gen, orDefault(m.offer, "none"), m.hint,
+			b.pos.x+m.off.x+wobble, b.pos.y+m.off.y, b.pos.z, m.head, m.act, m.hp)
 	}
 	return join("UPDATE4", b.name,
 		"true", b.leader, "none", 0, 0, 0, 0, // 0-6: inParty joinedParty weather day hour minute second
@@ -362,7 +436,9 @@ func (b *bot) emitDamage(amount float64) {
 const help = `commands:
   follow <name> | party <name> | lead | offset <x> <y> | gear on|off
   kill | dmg <amount> | killin <sec> | dmgin <sec> <amount> | assist on|off [amount]
-  spawnmon [hint] [offX] [offY] [state] [heading] | monstate <0|1|2> | monheading <deg> | stopmon
+  spawnmon [hint] [offX] [offY] [state] [heading] | monmove <x> <y> | monstate <0|1|2|3> | monheading <deg> | monhp <0..1> | stopmon
+  take on|off   take over monsters the player offers
+  give          offer all the bot's monsters to the player
   hitme <amount> | questme [key] [objective...] | questlistme
   spawn [template] [count] [dist] | cmd <verb> [args...] | lobbies | log on|off | status | quit
 dev verbs (devCmd.ws): spawn, dbg, nudgetest, killnearest, dmgnearest, puppet, puppetmode, aggro, ...`
@@ -435,21 +511,45 @@ func (b *bot) command(line string) {
 		logf("assist mode %v (%s damage every 2 s while you fight)", b.assisting, num(b.assistAmount))
 
 	case "spawnmon":
-		b.monHint = arg(0, "none")
-		b.monOffset.x, b.monOffset.y = number(1, b.monOffset.x), number(2, b.monOffset.y)
-		b.monState = int(number(3, float64(b.monState)))
-		b.monHeading = number(4, b.monHeading)
-		b.monster = true
-		logf("reporting monster '%s' at player + (%s,%s) state=%d heading=%s", b.monHint, num(b.monOffset.x), num(b.monOffset.y), b.monState, num(b.monHeading))
-	case "monstate":
-		b.monState = int(number(0, float64(b.monState)))
-		logf("reported monster state = %d", b.monState)
-	case "monheading":
-		b.monHeading = number(0, b.monHeading)
-		logf("reported monster heading = %s", num(b.monHeading))
+		// The bot claims a monster; the game binds it to its nearest copy of that name.
+		b.monCounter++
+		m := &monster{
+			gid: b.name + "-" + strconv.Itoa(b.epoch) + "-" + strconv.Itoa(b.monCounter), gen: 1,
+			hint: arg(0, "none"), off: vec{x: number(1, 5), y: number(2, 0)},
+			act: int(number(3, 0)), head: number(4, 0), hp: 1,
+		}
+		b.mons = append(b.mons, m)
+		logf("running monster %s '%s' at player + (%s,%s) state=%d heading=%s", m.gid, m.hint, num(m.off.x), num(m.off.y), m.act, num(m.head))
+	case "monstate", "monheading", "monhp":
+		for _, m := range b.mons {
+			switch verb {
+			case "monstate":
+				if m.act = int(number(0, 0)); m.act == 3 {
+					m.hp, m.gone = 0, time.Now()
+				}
+			case "monheading":
+				m.head = number(0, 0)
+			case "monhp":
+				m.hp = number(0, 1)
+			}
+		}
+		logf("%s %s on %d monsters", verb, arg(0, ""), len(b.mons))
+	case "monmove":
+		for _, m := range b.mons {
+			m.off.x, m.off.y = number(0, m.off.x), number(1, m.off.y)
+		}
+		logf("moved %d monsters to player + (%s,%s)", len(b.mons), arg(0, "?"), arg(1, "?"))
 	case "stopmon":
-		b.monster = false
-		logf("stopped reporting monster")
+		b.mons = nil
+		logf("stopped running monsters")
+	case "take":
+		b.taking = strings.EqualFold(arg(0, "on"), "on")
+		logf("taking offered monsters: %v", b.taking)
+	case "give":
+		for _, m := range b.mons {
+			m.offer = b.follow
+		}
+		logf("offering %d monsters to %s", len(b.mons), b.follow)
 
 	case "hitme":
 		// A physical hit (type code 1) by whatever hostile is nearest to the player.

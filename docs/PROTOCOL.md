@@ -53,10 +53,10 @@ fork additions. Sender side is `wo_get4`; both must stay in lockstep with this t
 | 11–14 | int | armorDye, gloveDye, pantDye, bootDye |
 | 15 | float | health % |
 | **16** | int | **killSeq** (monotonic per sender; 0 = none) |
-| **17** | str | **killHint** (lowercased monster display name, "none") |
+| **17** | str | **killHint** (lowercased monster display name, plus `#gid` for a shared monster; "none") |
 | **18–20** | float | **killX, killY, killZ** |
 | **21** | int | **dmgSeq** (monotonic per sender; 0 = none) |
-| **22** | str | **dmgHint** |
+| **22** | str | **dmgHint** (as killHint) |
 | **23–25** | float | **dmgX, dmgY, dmgZ** |
 | **26** | float | **dmgAmount** (post-mitigation vitality+essence) |
 | **27** | int | **devSeq** (dev command channel, test tooling; real clients send 0) |
@@ -66,8 +66,8 @@ fork additions. Sender side is `wo_get4`; both must stay in lockstep with this t
 | **31** | str | **evType** — `hit` (relayed monster hit, `hitRelay.ws`), `quest` (tracked quest, `questShare.ws`), `qlist` (active quest list, `partyQuests.ws`), `focus` (party focus, `partyFocus.ws`), `down` / `up` (downed state, `downed.ws`); "none" |
 | **32** | str | **evPayload** — type-specific, pipe-separated, no spaces; "none" |
 | **33** | str | **evAck** — `name:epoch:seq/…`: per sender, the highest seq this client applied; "none" |
-| **34** | int | **monCount** (0–6; monster position block, rung 3; 0 when `MPGhosts_MonsterSync` is off) |
-| **35+6k … 40+6k** | str, float×4, int | **monHint, monX, monY, monZ, monHeading (yaw °), monState** for monster k (k < monCount). State: 0 idle, 1 moving, 2 attacking (`CNewNPC.IsAttacking`). Variable length; always last. |
+| **34** | int | **monCount** (0–8): monsters this sender owns (`monsterSync.ws`) |
+| **35+10k … 44+10k** | str, int, str, str, float×4, int, float | **gid, gen, offer, hint, X, Y, Z, heading (yaw °), act, hp** for monster k. gid: identity, given by the first owner, no spaces. gen: 1, +1 per takeover. offer: player who should take it over, or "none". act: 0 idle, 1 moving, 2 attacking, 3 dead (sent for 2 s). hp: 0–1. Variable length; always last. |
 
 Event channel rule: a sender keeps a queue (max 32) and sends only the head, until
 every party member heard from in the last 3 s acks it (their evAck lists
@@ -75,7 +75,7 @@ every party member heard from in the last 3 s acks it (their evAck lists
 seq once, in order; on first sight or a new epoch it starts from the seq in hand (the
 sender only holds events for 5 s). A gap means the sender gave up on events.
 
-`hit` payload: `to|types|hint|x|y|z`. `types` = raw pre-mitigation damage
+`hit` payload: `to|types|hint|x|y|z` (hint as killHint; sent by the monster's owner). `types` = raw pre-mitigation damage
 `code:value/code:value`; codes 0 direct, 1 physical, 2 silver, 3 slashing, 4 piercing,
 5 bludgeoning, 6 rending, 7 elemental, 8 fire, 9 force, 10 frost, 11 poison, 12 shock,
 13 morale, 14 stamina. Applied only when `to` is our own username and the sender is in
@@ -104,15 +104,14 @@ Remastered area name. Sent when the tracked quest, objective or highlighted pin 
 and repeated every 15 s; receivers act only on a changed payload. Read-only: shown as a
 notification and a waypoint (only in the same area); `trackpartner` tracks it if found.
 
-Receiver rule for the monster block: only the **authority's** report is applied — the
-party leader's (`authority.ws`) — and only by
-non-authorities, same party, same area. Each entry is matched to the nearest unclaimed
-hostile within 25 m (sticky: a copy already bound to a report is preferred) and recorded
-as a target that expires after 2 s without refresh. What then happens to the target is
-decided on the receiver's own 50 ms tick, not per packet: puppeting on → forced follow
-tree (`monsterPuppet.ws`); in combat → untouched; otherwise drift 15 % of the gap per
-tick, capped at 0.25 m, X/Y only, deadzone 0.75 m, ignored above 30 m. See
-`monsterSync.ws`.
+Receiver rule for the monster block (same party, same area only): a known gid from its known
+owner updates that monster. From anyone else it only counts if the claim is better: higher gen,
+then the party leader, then the smaller name. An unknown gid is bound to the nearest unclaimed
+hostile of that name within 25 m. If `offer` is our name, we take over: gen+1, and we report
+it from the next packet on. No report for 2 s: we take over if we are within 40 m of it.
+
+Damage for a monster with a gid is applied by its owner only; everyone else lowers their copy to
+the reported hp. An owner sends no damage events for its own monsters.
 
 Receiver rule for seq fields (kill, dmg, dev): the first packet seen from a player sets
 the **baseline**, even when the seq is 0 (not applied: avoids replaying pre-join events);
@@ -153,7 +152,7 @@ server protocol above (same opcodes, framing and field escaping).
 `bin/WitcherOnline/WitcherOnline.log` and does **not** transmit it. Script-side helper:
 `WO_Dbg(text)` in `killSync.ws`. Used for traces readable outside the game; the live
 reader workflow is described in `ARCHITECTURE.md` (Observability). Rate-limited traces
-(`MonSync` 1-in-20 after the first 5, `Puppet:` every 40 goal moves) are fine to keep;
+(`Puppet:` every 40 goal moves) are fine to keep;
 per-event ones (`HandleRemoteDamage`, `FindSyncTarget` dumps) must be stripped or gated
 before release.
 

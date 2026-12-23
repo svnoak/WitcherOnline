@@ -38,11 +38,10 @@ What the original plan asked for, and what we actually did:
    made *sticky* (a copy stays bound to its report while plausible), is enough for packs
    of identical monsters. A real id becomes necessary when two different monster types
    stand within 25 m of each other and swap; revisit then.
-2. **Authority rule** → the party leader (2026-10-24, `authority.ws`; was the smallest username).
-   In a lobby everyone auto-joins the host's party, so host = leader = authority. Decided per
-   packet from party membership, so joins/leaves renegotiate for free. No "closest player
-   owns it" logic; one authority for the whole party is simpler and sufficient.
-3. **Position channel** → no new channel. Up to 6 hostiles within 40 m ride on the existing
+2. **Authority rule** → per monster (2026-12-22): the player it is fighting owns it. The party
+   leader ran everything before that, which left a guest detached as soon as they were
+   further away, and made every fight revolve around one player. See `authority.ws`.
+3. **Position channel** → no new channel. Up to 8 owned monsters per player ride on the existing
    50 ms UPDATE4 (variable-length tail). The ASI's duplicate filter keeps idle packets cheap.
 4. **Local AI suppression** → this is where the real decision happened:
    - **Position-nudge** (teleport-lerp the copy) was measured with the test bot: the AI
@@ -62,8 +61,8 @@ What the original plan asked for, and what we actually did:
    state (idle/moving/attacking) per monster; the puppet plays its own attack via the swap
    recipe (see LEARNINGS). Left: confirm facing by eye; shorten the swap gap (re-force
    follow on attack end instead of a fixed 1.5 s) so the wolf's own AI never flickers on.
-2. **Config entry for puppeting** (`MPGhosts_MonsterPuppet` + w3strings) instead of the
-   runtime-only dev toggle; default off until the two-machine test passes.
+2. **Shared fight checklist** (TESTING.md) with the bot: moving a mob on the partner's screen,
+   taking over, handing over. Everything else about fights depends on it.
 3. **Two-machine test** with a friend on `rung4-monster-authority`: latency, authority
    hand-over when the authority leaves, and what a puppet looks like for the *authority*
    (their wolves fight them; the friend's copies follow).
@@ -95,9 +94,7 @@ What the original plan asked for, and what we actually did:
    reached the bot ~130 ms later (rending 138–165 raw); a bot `hitme 150` cost the player
    189 vitality via their own wolf. Our own hits/kills are now sent for every hostile creature
    (attitude rule), not only `IsMonster()`, so wolves count.
-   Next: authority gating. Today the authority is only used by the rung-3/4 monster
-   block: the lexicographically smallest username in the party (`WO_MonsterAuthority`).
-   Aggro and hit relay still run on every game with the toggle on.
+   In a lobby this is now always on, and turning to a ghost hands the monster over (2026-12-22).
 5. **Release hygiene:** `WO_DevCommandsEnabled()` → false, strip per-event `WO_Dbg`,
    decide whether the bot stays in the repo.
 6. **Selective spawn suppression** (hard problem #1) only once 1–4 hold up with a friend.
@@ -132,9 +129,8 @@ What the original plan asked for, and what we actually did:
 
 ## Open questions
 
-- Can a puppet's attack damage a guest? If not, guests are invulnerable in co-op, because the
-  hit relay is off there. Settled by the guest fight checklist in TESTING.md.
-- Fights away from the leader (over 40 m) are not synced at all: each game runs its own copy.
-- Kill and damage events are sent in one packet each; a lost datagram loses the event.
+- Does a puppet's AI come back cleanly when it is taken over in mid-attack? (step 4 of the
+  shared fight checklist)
+- Monsters that only one world has spawned stay invisible to the partner (rung 5).
 - Cross-language parties: the name tie-breaker won't match, but proximity still does. Low priority.
 - Loot: a mirrored kill drops the monster's own loot on the observer's side? Not checked yet. XP is granted in full by vanilla, because the mirrored `Kill()` names thePlayer as attacker (verified 2026-10-24: +2 XP per level-1 wolf on each side).

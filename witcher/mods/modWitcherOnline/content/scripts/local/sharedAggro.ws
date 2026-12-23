@@ -21,8 +21,9 @@
 //                 friend's synced hit makes the monster re-evaluate (see bottom)
 //   2 split     — test: every second linked monster is forced onto the ghost
 //   3 all       — test: every linked monster is forced onto the ghost
-// The ghost stays invulnerable: bites land on nothing. Relaying hits to the
-// friend is the next step and needs a wire field.
+// The ghost stays invulnerable. In a lobby a monster that turns to a ghost is handed to
+// that player's game (authority.ws); until then, bites on the ghost are relayed
+// (hitRelay.ws).
 //
 // Log lines are prefixed "Aggro:". Each monster's target is traced on change
 // only, plus attack start/stop while it targets a ghost.
@@ -130,7 +131,7 @@ public function WO_AggroCollectGhosts(out ghosts : array<CActor>, range : float,
 	members = getPartyMembers();
 	for(i = 0; i < members.Size(); i += 1)
 	{
-		if(!members[i]) continue;
+		if(!members[i] || woDownedNames.Contains(members[i].username)) continue;
 		g = WO_AggroGhostOf(members[i]);
 		if(!g) continue;
 		if(VecDistance(g.GetWorldPosition(), thePlayer.GetWorldPosition()) > range) continue;
@@ -217,7 +218,7 @@ public function WO_AggroLink(npc : CNewNPC, g : CActor)
 		+ " dGhost=" + FloatToStringPrec(VecDistance(npc.GetWorldPosition(), g.GetWorldPosition()), 1));
 }
 
-// Called every 50 ms from the UPDATE4 gather (next to WO_TickMonsterNudge).
+// Called every 50 ms from the UPDATE4 gather (after WO_TickMonsters).
 @addMethod(r_MultiplayerClient)
 public function WO_TickSharedAggro()
 {
@@ -523,32 +524,24 @@ var woAggroReNpc : array<CNewNPC>;
 var woAggroReTime : array<float>;
 
 @addMethod(r_MultiplayerClient)
-public function WO_AggroScore(npc : CNewNPC, cand : CActor, hitter : CActor, current : CActor) : float
+public function WO_AggroScore(npc : CNewNPC, cand : CActor, hitter : CActor, current : CActor, currentBonus : float) : float
 {
 	var s : float;
 
 	s = 1000.0 * (1.0 - VecDistance2D(npc.GetWorldPosition(), cand.GetWorldPosition()) / 10.0);
 	s += 600.0;
 	if(cand == hitter) s += 100.0;
-	if(cand == current) s += 50.0;
+	if(cand == current) s += currentBonus;
 	return s;
 }
 
 @addMethod(r_MultiplayerClient)
 public function WO_AggroReevalOnHit(npc : CNewNPC, hitter : CActor)
 {
-	var ghosts : array<CActor>;
-	var current : CActor;
-	var best : CActor;
-	var bestScore : float;
-	var score : float;
-	var line : string;
 	var now : float;
-	var slot : int;
 	var i : int;
 
-	slot = WO_AggroSlot(npc);
-	if(woAggroMode != 1 || !npc || !npc.IsAlive() || slot < 0)
+	if(woAggroMode != 1 || !npc || !npc.IsAlive() || WO_AggroSlot(npc) < 0)
 	{
 		return;
 	}
@@ -571,22 +564,42 @@ public function WO_AggroReevalOnHit(npc : CNewNPC, hitter : CActor)
 		woAggroReTime.PushBack(now);
 	}
 
+	WO_AggroReeval(npc, hitter, 50.0);
+}
+
+// Score everyone and turn the monster to the winner. `hitter` may be NULL (the owner's
+// once-a-second check, monsterSync.ws); currentBonus is how firmly it sticks to its target.
+@addMethod(r_MultiplayerClient)
+public function WO_AggroReeval(npc : CNewNPC, hitter : CActor, currentBonus : float)
+{
+	var ghosts : array<CActor>;
+	var current : CActor;
+	var best : CActor;
+	var bestScore : float;
+	var score : float;
+	var line : string;
+	var slot : int;
+	var i : int;
+
+	slot = WO_AggroSlot(npc);
+	if(woAggroMode != 1 || slot < 0) return;
+
 	current = npc.GetTarget();
 	WO_AggroCollectGhosts(ghosts, 40, false);
 
 	best = NULL;
 	bestScore = 0;
 	line = "";
-	if(thePlayer.IsAlive() && npc.IsDangerous(thePlayer))
+	if(thePlayer.IsAlive() && !WO_IsDowned() && npc.IsDangerous(thePlayer))
 	{
-		bestScore = WO_AggroScore(npc, thePlayer, hitter, current);
+		bestScore = WO_AggroScore(npc, thePlayer, hitter, current, currentBonus);
 		best = thePlayer;
 		line += " player=" + FloatToStringPrec(bestScore, 0);
 	}
 	for(i = 0; i < ghosts.Size(); i += 1)
 	{
 		if(!ghosts[i].IsAlive() || !npc.IsDangerous(ghosts[i])) continue;
-		score = WO_AggroScore(npc, ghosts[i], hitter, current);
+		score = WO_AggroScore(npc, ghosts[i], hitter, current, currentBonus);
 		line += " " + WO_AggroLabel(ghosts[i]) + "=" + FloatToStringPrec(score, 0);
 		if(!best || score > bestScore)
 		{
@@ -595,7 +608,7 @@ public function WO_AggroReevalOnHit(npc : CNewNPC, hitter : CActor)
 		}
 	}
 
-	WO_Dbg("Aggro: re-eval '" + npc.GetDisplayName() + "' hit by " + WO_AggroLabel(hitter)
+	if(hitter || best != current) WO_Dbg("Aggro: re-eval '" + npc.GetDisplayName() + "' hit by " + WO_AggroLabel(hitter)
 		+ " current=" + WO_AggroLabel(current) + " scores:" + line + " -> " + WO_AggroLabel(best));
 
 	if(!best) return;
@@ -612,6 +625,10 @@ public function WO_AggroReevalOnHit(npc : CNewNPC, hitter : CActor)
 	{
 		npc.SignalGameplayEvent('UnforceTarget');
 		woAggroForced[slot] = false;
+	}
+	else if(current && current.HasTag('MPEntity'))
+	{
+		npc.SignalGameplayEventParamObject('ForceTarget', best);
 	}
 }
 

@@ -24,14 +24,14 @@ func TestLeaderReportsMonsters(t *testing.T) {
 	f := sent["UPDATE4"]
 	for i, want := range map[int]string{
 		0: "true", 1: "AAABot", 16: "0", 21: "1", 26: "80", 30: "1", 31: "hit",
-		32: "Kim|1:150|none|10|20|3", 34: "1", 35: "wolf", 39: "90", 40: "2",
+		32: "Kim|1:150|none|10|20|3", 34: "1", 36: "1", 37: "none", 38: "wolf", 42: "90", 43: "2", 44: "1",
 	} {
 		if f[i] != want {
 			t.Errorf("UPDATE4 field %d = %q, want %q", i, f[i], want)
 		}
 	}
-	if len(f) != 41 {
-		t.Errorf("UPDATE4 has %d fields, want 41", len(f))
+	if len(f) != 45 {
+		t.Errorf("UPDATE4 has %d fields, want 45", len(f))
 	}
 	if n := len(sent["UPDATE1A"]) - 2; n != 69 {
 		t.Errorf("UPDATE1 has %d fields, want 69", n)
@@ -61,5 +61,32 @@ func TestEventRepeatsUntilAcked(t *testing.T) {
 	now = now.Add(6 * time.Second)
 	if head() != "none" {
 		t.Error("an unacked event must be given up after 5 s")
+	}
+}
+
+func TestMonsterHandover(t *testing.T) {
+	b := newBot("AAABot", func(string) {})
+	now := time.Now()
+	report := func(entry string) {
+		f := strings.Split(strings.Repeat("0\t", 34)+"1\t"+entry, "\t")
+		b.readMonsters("Kim", f, now)
+	}
+
+	report("Kim-7-1\t1\tAAABot\twolf\t10\t20\t3\t90\t2\t0.5")
+	if len(b.mons) != 0 {
+		t.Fatal("took a monster over without \"take on\"")
+	}
+	b.command("take on")
+	report("Kim-7-1\t1\tAAABot\twolf\t10\t20\t3\t90\t2\t0.5")
+	if len(b.mons) != 1 || b.mons[0].gen != 2 || b.mons[0].hp != 0.5 {
+		t.Fatalf("after the offer the bot runs %+v", b.mons)
+	}
+	report("Kim-7-1\t1\tAAABot\twolf\t10\t20\t3\t90\t2\t0.5")
+	if len(b.mons) != 1 {
+		t.Fatal("a late report of the old owner must change nothing")
+	}
+	report("Kim-7-1\t3\tnone\twolf\t10\t20\t3\t90\t2\t0.5")
+	if len(b.mons) != 0 {
+		t.Fatal("a higher generation must take the monster back")
 	}
 }
